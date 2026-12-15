@@ -1,0 +1,27 @@
+[package]
+name = "mimic-mcp"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[[bin]]
+name = "mimic-mcp"
+path = "src/main.rs"
+
+[dependencies]
+base64 = { workspace = true }
+chrono = { workspace = true }
+mimic-core = { path = "../mimic-core" }
+mimic-launcher = { path = "../mimic-launcher" }
+mimic-proxy = { path = "../mimic-proxy" }
+mimic-store = { path = "../mimic-store" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+url = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

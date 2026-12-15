@@ -9,6 +9,7 @@ Cross-platform desktop antidetect browser written in Rust for macOS, Windows, an
 - **Per-profile filesystem sandbox**: each profile gets isolated `browser_data`, cache, `HOME`, `TMPDIR`, `XDG_*`, and downloads directories.
 - **Per-profile proxy bridge**: local HTTP/CONNECT proxy per running profile forwarding through HTTP, HTTPS, or SOCKS5 upstream proxies with authentication, connectivity/external-IP checks, and single-line or bulk import.
 - **SQLite profile & proxy store**: unlimited local profiles and reusable proxy presets with fast search and filtering.
+- **Built-in MCP server (`mimic-mcp`)**: stdio JSON-RPC 2.0 Model Context Protocol server sharing Mimic's SQLite database for managing profiles/proxies and driving live browser sessions over loopback CDP.
 
 ## Workspace Layout
 
@@ -18,9 +19,10 @@ Cross-platform desktop antidetect browser written in Rust for macOS, Windows, an
 - `crates/mimic-fingerprint`: HTTP header normalizer, MV3 Chromium extension and Firefox bundle generation, JS spoofing modules
 - `crates/mimic-proxy`: per-profile local proxy bridge (`HTTP`/`HTTPS`/`SOCKS5` upstreams) and proxy health/IP probe
 - `crates/mimic-launcher`: managed Ungoogled Chromium provisioning, macOS bundle rebranding, profile sandbox setup, and process lifecycle
+- `crates/mimic-mcp`: stdio MCP server binary (`mimic-mcp`) and loopback CDP client for profile management and browser automation
 - `crates/mimic-ui`: UI state controller, JSON IPC protocol, and embedded HTML/CSS/JS assets
-- `crates/mimic-tests`: integration, proxy isolation, fingerprint, scale, managed runtime, and codebase audit tests
-- `scripts/package_macos.sh`: release build and `.app` bundle packager for macOS
+- `crates/mimic-tests`: integration, proxy isolation, fingerprint, scale, managed runtime, MCP E2E, and codebase audit tests
+- `scripts/package_macos.sh`: release build and `.app` bundle packager for macOS (`mimic-desktop` and `mimic-mcp`)
 
 ## Build and Test
 
@@ -44,9 +46,32 @@ Run the desktop application:
 cargo run -p mimic-desktop
 ```
 
+## MCP Server
+
+Mimic bundles a stdio MCP server at `/Applications/Mimic.app/Contents/MacOS/mimic-mcp` (or `cargo run -p mimic-mcp` during development). It uses the same `mimic.db` and `MIMIC_DATA_DIR` as the desktop app and stops any browsers it launched when the client disconnects.
+
+Add it to an MCP client configuration (Claude Desktop, Cursor, Windsurf, etc.):
+
+```json
+{
+  "mcpServers": {
+    "mimic": {
+      "command": "/Applications/Mimic.app/Contents/MacOS/mimic-mcp"
+    }
+  }
+}
+```
+
+Available tools:
+
+- **Runtime and profiles**: `runtime_status`, `list_profiles`, `get_profile`, `create_profile`, `update_profile`, `delete_profile`, `launch_profile`, `stop_profile`
+- **Proxies**: `list_proxies`, `save_proxy`, `check_proxy`
+- **Tabs and navigation**: `browser_tabs`, `browser_new_tab`, `browser_switch_tab`, `browser_close_tab`, `browser_navigate`, `browser_history`
+- **Page inspection and interaction**: `browser_snapshot`, `browser_click`, `browser_hover`, `browser_type`, `browser_select`, `browser_press_key`, `browser_scroll`, `browser_wait_for`, `browser_eval`, `browser_screenshot`, `browser_cookies_get`, `browser_cookies_set`
+
 ## macOS App Packaging
 
-Build a release binary and install `/Applications/Mimic.app`:
+Build release binaries (`mimic-desktop` and `mimic-mcp`) and install `/Applications/Mimic.app`:
 
 ```sh
 ./scripts/package_macos.sh
@@ -55,7 +80,7 @@ Build a release binary and install `/Applications/Mimic.app`:
 Options:
 
 - `--dest <path>`: install bundle to a custom path instead of `/Applications/Mimic.app`
-- `--skip-build`: package an existing `target/release/mimic-desktop` binary without rebuilding
+- `--skip-build`: package existing `target/release/mimic-desktop` and `target/release/mimic-mcp` binaries without rebuilding
 
 ## Configuration
 

@@ -17,10 +17,22 @@ pub fn build_launch_spec(
     paths: &ProfilePaths,
     binary: &ManagedBinary,
     proxy_port: u16,
-    _spki_b64: Option<&str>,
+    spki_b64: Option<&str>,
     start_url: Option<&str>,
 ) -> LaunchSpec {
-    let args = build_browser_args(profile, paths, proxy_port, start_url);
+    build_launch_spec_with_cdp(profile, paths, binary, proxy_port, spki_b64, start_url, None)
+}
+
+pub fn build_launch_spec_with_cdp(
+    profile: &Profile,
+    paths: &ProfilePaths,
+    binary: &ManagedBinary,
+    proxy_port: u16,
+    _spki_b64: Option<&str>,
+    start_url: Option<&str>,
+    cdp_port: Option<u16>,
+) -> LaunchSpec {
+    let args = build_browser_args(profile, paths, proxy_port, start_url, cdp_port);
     let env = build_sandbox_env(profile, paths);
 
     LaunchSpec {
@@ -97,6 +109,7 @@ fn build_browser_args(
     paths: &ProfilePaths,
     proxy_port: u16,
     start_url: Option<&str>,
+    cdp_port: Option<u16>,
 ) -> Vec<String> {
     let fp = &profile.fingerprint;
     let ext_dir = paths.extension_dir.display().to_string();
@@ -146,6 +159,11 @@ fn build_browser_args(
     {
         args.push("--use-mock-keychain".to_string());
         args.push("--disable-metal-shader-cache".to_string());
+    }
+
+    if let Some(port) = cdp_port {
+        args.push(format!("--remote-debugging-port={port}"));
+        args.push("--remote-debugging-address=127.0.0.1".to_string());
     }
 
     if let Some(url) = start_url.map(str::trim).filter(|u| !u.is_empty()) {

@@ -1537,6 +1537,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "mimic-mcp"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "mimic-core",
+ "mimic-launcher",
+ "mimic-proxy",
+ "mimic-store",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "mimic-proxy"
 version = "0.1.0"
 dependencies = [

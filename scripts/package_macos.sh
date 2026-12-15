@@ -13,16 +13,22 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-BIN_PATH="${ROOT_DIR}/target/release/mimic-desktop"
+DESKTOP_BIN="${ROOT_DIR}/target/release/mimic-desktop"
+MCP_BIN="${ROOT_DIR}/target/release/mimic-mcp"
 ICON_PATH="${ROOT_DIR}/assets/icons/mimic.icns"
 VERSION="${MIMIC_VERSION:-0.1.0}"
 
 if [[ "$SKIP_BUILD" -eq 0 ]]; then
-  CARGO_PROFILE_RELEASE_STRIP=symbols cargo build --release -p mimic-desktop --manifest-path "${ROOT_DIR}/Cargo.toml"
+  CARGO_PROFILE_RELEASE_STRIP=symbols cargo build --release -p mimic-desktop -p mimic-mcp --manifest-path "${ROOT_DIR}/Cargo.toml"
 fi
 
-if [[ ! -x "$BIN_PATH" ]]; then
-  echo "Release binary not found: $BIN_PATH" >&2
+if [[ ! -x "$DESKTOP_BIN" ]]; then
+  echo "Release binary not found: $DESKTOP_BIN" >&2
+  exit 1
+fi
+
+if [[ ! -x "$MCP_BIN" ]]; then
+  echo "Release binary not found: $MCP_BIN" >&2
   exit 1
 fi
 
@@ -37,9 +43,12 @@ trap 'rm -rf "$STAGE_DIR"' EXIT
 BUNDLE="${STAGE_DIR}/Mimic.app"
 mkdir -p "${BUNDLE}/Contents/MacOS" "${BUNDLE}/Contents/Resources"
 
-cp "$BIN_PATH" "${BUNDLE}/Contents/MacOS/mimic-desktop"
+cp "$DESKTOP_BIN" "${BUNDLE}/Contents/MacOS/mimic-desktop"
 chmod +x "${BUNDLE}/Contents/MacOS/mimic-desktop"
 strip "${BUNDLE}/Contents/MacOS/mimic-desktop" 2>/dev/null || true
+cp "$MCP_BIN" "${BUNDLE}/Contents/MacOS/mimic-mcp"
+chmod +x "${BUNDLE}/Contents/MacOS/mimic-mcp"
+strip "${BUNDLE}/Contents/MacOS/mimic-mcp" 2>/dev/null || true
 cp "$ICON_PATH" "${BUNDLE}/Contents/Resources/mimic.icns"
 
 cat > "${BUNDLE}/Contents/Info.plist" <<EOF
