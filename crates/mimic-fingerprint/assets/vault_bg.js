@@ -2,6 +2,17 @@ if (typeof importScripts === "function") {
   importScripts("vault_bg_store.js");
 }
 
+if (typeof self !== "undefined" && typeof self.addEventListener === "function") {
+  self.addEventListener("install", () => {
+    if (typeof self.skipWaiting === "function") self.skipWaiting();
+  });
+  self.addEventListener("activate", (event) => {
+    if (self.clients && typeof self.clients.claim === "function") {
+      event.waitUntil(self.clients.claim());
+    }
+  });
+}
+
 (() => {
   const cfg = globalThis.__MIMIC_VAULT_CFG || { profileId: "" };
   const store = globalThis.__mimicVaultStore;

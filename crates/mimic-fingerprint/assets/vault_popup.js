@@ -12,12 +12,32 @@
     return new Promise((resolve) => {
       try {
         chrome.runtime.sendMessage(payload, (resp) => {
-          resolve(chrome.runtime.lastError || !resp ? null : resp);
+          if (chrome.runtime.lastError) {
+            resolve({ ok: false, error: "extension_error", detail: chrome.runtime.lastError.message || "" });
+            return;
+          }
+          resolve(resp || { ok: false, error: "empty_response" });
         });
-      } catch (_) {
-        resolve(null);
+      } catch (err) {
+        resolve({ ok: false, error: "extension_error", detail: String(err || "") });
       }
     });
+  }
+
+  function formatOfflineReason(res) {
+    if (!res) return "Ошибка ответа расширения";
+    if (res.reason === "missing_config") return "Мост не запущен";
+    if (res.reason === "network_error") {
+      return res.bridgeHost ? `Нет связи с ${res.bridgeHost}` : "Нет связи с локальным мостом";
+    }
+    if (res.reason === "unauthorized") {
+      return res.bridgeHost ? `Устаревший токен моста (${res.bridgeHost})` : "Устаревший токен моста";
+    }
+    if (res.error === "unknown_message") return "Расширение устарело — перезапустите профиль";
+    if (res.error === "extension_error" || res.error === "empty_response") {
+      return "Ошибка ответа расширения";
+    }
+    return res.error ? `Ошибка моста: ${res.error}` : "Локальный мост не отвечает";
   }
 
   function showToast(text) {
@@ -29,41 +49,22 @@
   }
 
   function extractHost(rawUrl) {
-    try {
-      return new URL(rawUrl).hostname || "";
-    } catch (_) {
-      return "";
-    }
+    try { return new URL(rawUrl).hostname || ""; } catch (_) { return ""; }
   }
 
   async function fillActiveTab(username, password) {
-    if (!activeTab || !Number.isInteger(activeTab.id)) {
-      showToast("Нет активной вкладки");
-      return;
-    }
+    if (!activeTab || !Number.isInteger(activeTab.id)) return showToast("Нет активной вкладки");
     try {
       const resp = await chrome.tabs.sendMessage(activeTab.id, {
-        type: "fill_credentials",
-        username: username || "",
-        password: password || "",
+        type: "fill_credentials", username: username || "", password: password || "",
       });
-      if (resp && resp.ok) {
-        showToast("Данные подставлены");
-      } else {
-        showToast("На странице не найдены поля входа");
-      }
-    } catch (_) {
-      showToast("Подстановка недоступна на этой странице");
-    }
+      showToast(resp && resp.ok ? "Данные подставлены" : "На странице не найдены поля входа");
+    } catch (_) { showToast("Подстановка недоступна на этой странице"); }
   }
 
   async function copyText(text, label) {
-    try {
-      await navigator.clipboard.writeText(text || "");
-      showToast(`${label} скопирован`);
-    } catch (_) {
-      showToast("Не удалось скопировать");
-    }
+    try { await navigator.clipboard.writeText(text || ""); showToast(`${label} скопирован`); }
+    catch (_) { showToast("Не удалось скопировать"); }
   }
 
   function makeBtn(className, text, title, onClick) {
@@ -117,7 +118,7 @@
       sendBg({ type: "vault_entries", query }),
     ]);
     if ((!matchedRes || !matchedRes.ok) && (!allRes || !allRes.ok)) {
-      setView("offline");
+      showOffline(allRes || matchedRes);
       return;
     }
 
@@ -139,6 +140,15 @@
     $("lock-btn").classList.toggle("hidden", mode !== "main");
   }
 
+  function showOffline(res) {
+    const reasonEl = $("offline-reason");
+    if (reasonEl) {
+      reasonEl.textContent = formatOfflineReason(res);
+      reasonEl.classList.remove("hidden");
+    }
+    setView("offline");
+  }
+
   function setReconnecting(busy) {
     reconnecting = busy;
     $("retry-btn").disabled = busy;
@@ -154,18 +164,13 @@
       try {
         const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
         activeTab = tabs && tabs[0] ? tabs[0] : null;
-      } catch (_) {
-        activeTab = null;
-      }
+      } catch (_) { activeTab = null; }
 
       const host = activeTab && activeTab.url ? extractHost(activeTab.url) : "";
       $("tab-host").textContent = host || "Локальная страница";
 
       const st = await sendBg({ type: forceReconnect ? "vault_reconnect" : "vault_status" });
-      if (!st || !st.ok) {
-        setView("offline");
-        return;
-      }
+      if (!st || !st.ok) return showOffline(st);
       vaultExists = Boolean(st.exists);
       if (!st.unlocked) {
         $("auth-title").textContent = vaultExists ? "Разблокировать хранилище" : "Создать хранилище (.kdbx)";
@@ -178,7 +183,6 @@
         $("master-input").focus();
         return;
       }
-
       setView("main");
       await refreshLists($("search-input").value.trim());
     } finally {
@@ -189,22 +193,14 @@
   $("auth-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const pw = $("master-input").value;
-    if (!pw) {
-      $("auth-error").textContent = "Введите мастер-пароль";
-      return;
-    }
+    if (!pw) { $("auth-error").textContent = "Введите мастер-пароль"; return; }
     $("auth-submit").disabled = true;
     $("auth-error").textContent = "";
-    const res = await sendBg({
-      type: vaultExists ? "vault_unlock" : "vault_create",
-      master_password: pw,
-    });
+    const res = await sendBg({ type: vaultExists ? "vault_unlock" : "vault_create", master_password: pw });
     $("auth-submit").disabled = false;
     if (!res || !res.ok) {
-      $("auth-error").textContent =
-        res && res.error === "invalid_password"
-          ? "Неверный мастер-пароль"
-          : "Не удалось открыть хранилище";
+      $("auth-error").textContent = res && res.error === "invalid_password"
+        ? "Неверный мастер-пароль" : "Не удалось открыть хранилище";
       return;
     }
     $("master-input").value = "";

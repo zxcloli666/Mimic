@@ -135,10 +135,14 @@ impl UiController {
             }
             UiRequest::VaultStatus => Ok(UiPayload::VaultStatus(self.vault_status())),
             UiRequest::VaultCreate { master_password } => {
-                Ok(UiPayload::VaultStatus(self.vault_create(&master_password)?))
+                let status = self.vault_create(&master_password)?;
+                let _ = self.start_vault_bridge().await;
+                Ok(UiPayload::VaultStatus(status))
             }
             UiRequest::VaultUnlock { master_password } => {
-                Ok(UiPayload::VaultStatus(self.vault_unlock(&master_password)?))
+                let status = self.vault_unlock(&master_password)?;
+                let _ = self.start_vault_bridge().await;
+                Ok(UiPayload::VaultStatus(status))
             }
             UiRequest::VaultLock => Ok(UiPayload::VaultStatus(self.vault_lock())),
             UiRequest::VaultList { query, profile_id } => Ok(UiPayload::VaultEntries(

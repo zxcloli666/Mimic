@@ -3,6 +3,7 @@ pub mod mock_http_proxy;
 pub mod mock_socks5;
 pub mod net_helpers;
 pub mod vault_e2e_fixtures;
+pub mod vault_popup_harness;
 
 pub mod mock_proxies {
     pub use crate::mock_http_proxy::{

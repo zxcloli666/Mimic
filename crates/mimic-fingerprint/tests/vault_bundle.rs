@@ -21,7 +21,13 @@ fn write_chromium_bundle_with_vault_adds_isolated_autofill_worker_and_popup() {
     let manifest_raw = fs::read_to_string(ext_dir.join("manifest.json")).unwrap();
     let manifest: Value = serde_json::from_str(&manifest_raw).unwrap();
 
-    assert_eq!(manifest["background"]["service_worker"], "vault_bg.js");
+    let sw_file = manifest["background"]["service_worker"]
+        .as_str()
+        .expect("service_worker filename");
+    assert!(
+        sw_file.starts_with("vault_bg_") && sw_file.ends_with(".js") && sw_file != "vault_bg_store.js",
+        "unexpected service_worker filename: {sw_file}"
+    );
     assert_eq!(manifest["action"]["default_popup"], "vault_popup.html");
     assert_eq!(manifest["action"]["default_title"], "Mimic Пароли");
 
@@ -58,8 +64,8 @@ fn write_chromium_bundle_with_vault_adds_isolated_autofill_worker_and_popup() {
     assert!(bg_store.contains("X-Mimic-Vault-Token"));
     assert!(bg_store.contains("no-store"));
 
-    let bg = fs::read_to_string(ext_dir.join("vault_bg.js")).unwrap();
-    assert!(!bg.contains("deadbeef01234567"), "token must not be hardcoded in vault_bg.js");
+    let bg = fs::read_to_string(ext_dir.join(sw_file)).unwrap();
+    assert!(!bg.contains("deadbeef01234567"), "token must not be hardcoded in service worker");
     assert!(bg.contains("p-vault-1"));
     assert!(bg.contains("vault_reconnect"));
     assert!(bg.contains("/v1/entries"));
@@ -69,7 +75,7 @@ fn write_chromium_bundle_with_vault_adds_isolated_autofill_worker_and_popup() {
 
     let js_files = [
         "vault_bg_store.js",
-        "vault_bg.js",
+        sw_file,
         "vault_dom.js",
         "vault_ui_styles.js",
         "vault_ui.js",
@@ -137,7 +143,10 @@ fn write_chromium_bundle_with_vault_adds_isolated_autofill_worker_and_popup() {
     write_chromium_bundle(&paths, &spec).unwrap();
     let manifest_no_vault: Value =
         serde_json::from_str(&fs::read_to_string(ext_dir.join("manifest.json")).unwrap()).unwrap();
-    assert_eq!(manifest_no_vault["background"]["service_worker"], "vault_bg.js");
+    let sw_no_vault = manifest_no_vault["background"]["service_worker"]
+        .as_str()
+        .expect("service_worker filename");
+    assert!(sw_no_vault.starts_with("vault_bg_") && sw_no_vault.ends_with(".js"));
     assert_eq!(manifest_no_vault["action"]["default_popup"], "vault_popup.html");
     assert_eq!(manifest_no_vault["content_scripts"].as_array().unwrap().len(), 2);
     let empty_cfg: Value = serde_json::from_str(

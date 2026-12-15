@@ -143,12 +143,30 @@
       return reloadPromise;
     }
 
+    function extractBridgeHost(rawUrl) {
+      try {
+        return new URL(rawUrl).host || "";
+      } catch (_) {
+        return "";
+      }
+    }
+
     async function doFetch(path, method, body) {
       if (!bridgeUrl || !bridgeToken) {
-        return { ok: false, networkError: true, error: "bridge_unreachable" };
+        return {
+          ok: false,
+          networkError: true,
+          error: "bridge_unreachable",
+          reason: "missing_config",
+          bridgeHost: "",
+        };
       }
+      const bridgeHost = extractBridgeHost(bridgeUrl);
       const headers = { "X-Mimic-Vault-Token": bridgeToken };
+      const controller = typeof AbortController === "function" ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
       const init = { method, headers, cache: "no-store" };
+      if (controller) init.signal = controller.signal;
       if (body !== undefined) {
         headers["Content-Type"] = "application/json";
         init.body = JSON.stringify(body);
@@ -157,7 +175,15 @@
       try {
         res = await fetch(`${bridgeUrl}${path}`, init);
       } catch (_) {
-        return { ok: false, networkError: true, error: "bridge_unreachable" };
+        return {
+          ok: false,
+          networkError: true,
+          error: "bridge_unreachable",
+          reason: "network_error",
+          bridgeHost,
+        };
+      } finally {
+        if (timer) clearTimeout(timer);
       }
       let data = {};
       try {
@@ -166,7 +192,13 @@
         data = {};
       }
       if (!res.ok) {
-        return { ok: false, status: res.status, error: data.error || "bridge_error", ...data };
+        return {
+          ok: false,
+          status: res.status,
+          error: data.error || "bridge_error",
+          bridgeHost,
+          ...data,
+        };
       }
       return { ok: true, ...data };
     }
@@ -182,7 +214,14 @@
         }
       }
       if (!res.ok && (res.networkError || res.status === 401)) {
-        return { ok: false, status: res.status || 0, error: "bridge_unreachable", unreachable: true };
+        return {
+          ok: false,
+          status: res.status || 0,
+          error: "bridge_unreachable",
+          unreachable: true,
+          reason: res.status === 401 ? "unauthorized" : res.reason || "network_error",
+          bridgeHost: res.bridgeHost || extractBridgeHost(bridgeUrl),
+        };
       }
       return res;
     }

@@ -74,15 +74,19 @@ pub fn pid_alive(pid: u32) -> bool {
 }
 
 pub fn assert_no_orphans(data_dir: &Path) {
-    let orphans = Command::new("pgrep")
-        .args(["-f", data_dir.to_str().unwrap()])
-        .output()
-        .unwrap();
-    assert!(
-        String::from_utf8_lossy(&orphans.stdout).trim().is_empty(),
-        "orphaned browser processes found: {}",
-        String::from_utf8_lossy(&orphans.stdout)
-    );
+    let mut last = String::new();
+    for _ in 0..20 {
+        let orphans = Command::new("pgrep")
+            .args(["-f", data_dir.to_str().unwrap()])
+            .output()
+            .unwrap();
+        last = String::from_utf8_lossy(&orphans.stdout).trim().to_string();
+        if last.is_empty() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(150));
+    }
+    panic!("orphaned browser processes found: {last}");
 }
 
 pub async fn spawn_html_router(routes: Vec<(&'static str, &'static str)>) -> String {

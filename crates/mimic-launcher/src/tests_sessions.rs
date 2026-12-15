@@ -244,14 +244,15 @@ async fn launch_options_wires_vault_bridge_and_cleans_stale_launch_lock() {
         .unwrap();
     assert!(session.cdp_port.is_some());
     assert!(!lock_path.exists());
-    assert!(paths.extension_dir.join("vault_bg.js").is_file());
     assert!(paths.extension_dir.join("vault_autofill.js").is_file());
 
     let manifest: Value = serde_json::from_str(
         &fs::read_to_string(paths.extension_dir.join("manifest.json")).unwrap(),
     )
     .unwrap();
-    assert_eq!(manifest["background"]["service_worker"], "vault_bg.js");
+    let sw_file = manifest["background"]["service_worker"].as_str().unwrap();
+    assert!(sw_file.starts_with("vault_bg_") && sw_file.ends_with(".js"));
+    assert!(paths.extension_dir.join(sw_file).is_file());
 
     assert!(manager.stop_profile(&profile.id).await.unwrap());
 }
