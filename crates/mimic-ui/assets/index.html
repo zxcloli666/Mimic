@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mimic</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5.5' fill='%2310141D'/%3E%3Cpath d='M10.2 8.5H14Q15.4 8.5 15 9.9L13.7 14.9C13 17.6 10.8 19.5 8 19.5H4.4Q3 19.5 3.4 18.1L4.7 13.1C5.4 10.4 7.6 8.5 10.2 8.5Z' fill='%233B82F6'/%3E%3Cpath d='M15.8 4.5H19.6Q21 4.5 20.6 5.9L19.3 10.9C18.6 13.6 16.4 15.5 13.6 15.5H10Q8.6 15.5 9 14.1L10.3 9.1C11 6.4 13.2 4.5 15.8 4.5Z' fill='%23F8FAFC' fill-opacity='0.92'/%3E%3C/svg%3E">
+  <style>
+/*__TOKENS_CSS__*/
+/*__LAYOUT_CSS__*/
+/*__COMPONENTS_CSS__*/
+/*__MODAL_CSS__*/
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand-bar">
+        <div class="brand-mark">
+          <span class="brand-glyph" id="brand-logo"></span>
+          <span class="brand-name">Mimic</span>
+        </div>
+        <span class="count-pill" id="sidebar-total">0</span>
+      </div>
+
+      <nav class="nav-primary" aria-label="Разделы">
+        <button id="nav-profiles" class="nav-btn active" type="button">
+          <span class="nav-btn-left"><span id="ico-nav-profiles"></span><span>Профили</span></span>
+          <span id="badge-all" class="nav-badge">0</span>
+        </button>
+        <button id="nav-running" class="nav-btn" type="button">
+          <span class="nav-btn-left"><span id="ico-nav-running"></span><span>Запущенные</span></span>
+          <span id="badge-running" class="nav-badge">0</span>
+        </button>
+        <button id="nav-proxies" class="nav-btn" type="button">
+          <span class="nav-btn-left"><span id="ico-nav-proxies"></span><span>Прокси</span></span>
+          <span id="badge-proxies" class="nav-badge">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-scroll">
+        <section class="side-group">
+          <div class="side-group-head">
+            <span>Папки</span>
+            <button id="btn-clear-folder" class="link-btn hidden" type="button">Сброс</button>
+          </div>
+          <div id="folder-list" class="side-list"></div>
+        </section>
+
+        <section class="side-group">
+          <div class="side-group-head">
+            <span>Теги</span>
+            <button id="btn-clear-tag" class="link-btn hidden" type="button">Сброс</button>
+          </div>
+          <div id="tag-list" class="side-tags"></div>
+        </section>
+      </div>
+
+      <div class="sidebar-footer">
+        <div id="engine-card" class="engine-card"></div>
+        <div class="footer-row">
+          <span class="footer-hint">Mimic Desktop</span>
+          <button id="btn-theme-toggle" class="icon-btn" type="button" title="Сменить тему" aria-label="Сменить тему"></button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="workspace">
+      <section id="view-profiles" class="view-panel">
+        <header class="view-header">
+          <div class="view-title-wrap">
+            <h1 id="profiles-heading" class="view-title">Профили</h1>
+            <span id="profiles-count" class="count-pill">0</span>
+          </div>
+          <div class="view-actions">
+            <button id="btn-quick-profile" class="btn btn-secondary" type="button"></button>
+            <button id="btn-new-profile" class="btn btn-primary" type="button"></button>
+          </div>
+        </header>
+
+        <div class="filter-strip">
+          <div class="search-box">
+            <span id="ico-search"></span>
+            <input id="search-input" class="input" type="search" placeholder="Поиск по имени, тегу или прокси..." autocomplete="off">
+          </div>
+          <select id="filter-browser" class="select" aria-label="Браузер">
+            <option value="">Браузер: все</option>
+            <option value="Chrome">Chrome</option>
+            <option value="Safari">Safari</option>
+            <option value="Edge">Edge</option>
+            <option value="Firefox">Firefox</option>
+          </select>
+          <select id="filter-os" class="select" aria-label="ОС">
+            <option value="">ОС: все</option>
+            <option value="MacOs">macOS</option>
+            <option value="Windows">Windows</option>
+            <option value="Linux">Linux</option>
+          </select>
+          <select id="filter-proxy" class="select" aria-label="Прокси">
+            <option value="">Прокси: все</option>
+            <option value="Direct">Прямое</option>
+            <option value="Http">HTTP</option>
+            <option value="Https">HTTPS</option>
+            <option value="Socks5">SOCKS5</option>
+          </select>
+          <select id="filter-sort" class="select" aria-label="Сортировка">
+            <option value="Recent">Сначала недавние</option>
+            <option value="NameAsc">По имени (А–Я)</option>
+            <option value="NameDesc">По имени (Я–А)</option>
+          </select>
+          <button id="btn-reset-filters" class="link-btn hidden" type="button">Сбросить</button>
+        </div>
+
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Профиль</th>
+                <th>Среда</th>
+                <th>Прокси</th>
+                <th>Теги</th>
+                <th class="col-actions">Действия</th>
+              </tr>
+            </thead>
+            <tbody id="profiles-tbody"></tbody>
+          </table>
+          <div id="profiles-empty" class="empty-state hidden">
+            <div class="empty-icon" id="ico-empty-profiles"></div>
+            <p class="empty-title">Профили не найдены</p>
+            <p class="empty-desc">Создайте новый профиль или сбросьте активные фильтры.</p>
+            <button id="btn-empty-new-profile" class="btn btn-primary btn-sm" type="button">+ Новый профиль</button>
+          </div>
+        </div>
+
+        <footer class="pagination-bar">
+          <span id="page-summary" class="num">Показано 0 из 0</span>
+          <div class="page-controls">
+            <button id="btn-prev-page" class="btn btn-secondary btn-sm" type="button">Назад</button>
+            <span id="page-indicator" class="page-indicator">1 / 1</span>
+            <button id="btn-next-page" class="btn btn-secondary btn-sm" type="button">Вперёд</button>
+          </div>
+        </footer>
+      </section>
+
+      <section id="view-proxies" class="view-panel hidden">
+        <header class="view-header">
+          <div class="view-title-wrap">
+            <h1 class="view-title">Прокси</h1>
+            <span id="proxies-count" class="count-pill">0</span>
+          </div>
+          <div class="view-actions">
+            <button id="btn-bulk-import" class="btn btn-secondary" type="button"></button>
+            <button id="btn-focus-quick-proxy" class="btn btn-primary" type="button"></button>
+          </div>
+        </header>
+
+        <form id="quick-proxy-form" class="quick-proxy-bar">
+          <input id="quick-proxy-input" class="input mono" type="text" placeholder="Вставьте прокси: socks5://user:pass@host:port, http://host:port или host:port:user:pass" autocomplete="off">
+          <select id="quick-proxy-proto" class="select" aria-label="Протокол по умолчанию">
+            <option value="Socks5">SOCKS5</option>
+            <option value="Http">HTTP</option>
+            <option value="Https">HTTPS</option>
+          </select>
+          <button class="btn btn-primary" type="submit">Добавить</button>
+        </form>
+
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Прокси</th>
+                <th>Авторизация</th>
+                <th>Проверка</th>
+                <th class="col-actions">Действия</th>
+              </tr>
+            </thead>
+            <tbody id="proxies-tbody"></tbody>
+          </table>
+          <div id="proxies-empty" class="empty-state hidden">
+            <div class="empty-icon" id="ico-empty-proxies"></div>
+            <p class="empty-title">Список прокси пуст</p>
+            <p class="empty-desc">Вставьте адрес в строку выше или загрузите список через массовый импорт.</p>
+            <button id="btn-empty-import" class="btn btn-secondary btn-sm" type="button">Массовый импорт</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="editor-backdrop" class="modal-backdrop hidden" aria-hidden="true">
+    <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="editor-title">
+      <header class="modal-head">
+        <h2 id="editor-title">Новый профиль</h2>
+        <button id="btn-close-editor" class="icon-btn" type="button" aria-label="Закрыть"></button>
+      </header>
+      <form id="editor-form" class="modal-body" novalidate></form>
+      <footer class="modal-foot">
+        <button id="btn-delete-profile" class="btn btn-danger btn-sm hidden" type="button">Удалить</button>
+        <div class="modal-foot-right">
+          <button id="btn-cancel-editor" class="btn btn-secondary" type="button">Отмена</button>
+          <button id="btn-save-profile" class="btn btn-primary" type="submit" form="editor-form">Сохранить</button>
+        </div>
+      </footer>
+    </section>
+  </div>
+
+  <div id="import-backdrop" class="modal-backdrop hidden" aria-hidden="true">
+    <section class="modal-card modal-md" role="dialog" aria-modal="true" aria-labelledby="import-title">
+      <header class="modal-head">
+        <h2 id="import-title">Массовый импорт прокси</h2>
+        <button id="btn-close-import" class="icon-btn" type="button" aria-label="Закрыть"></button>
+      </header>
+      <form id="import-form" class="modal-body" novalidate>
+        <div class="field">
+          <label class="field-label" for="import-textarea">Список прокси (по одному в строке)</label>
+          <textarea id="import-textarea" class="textarea mono" rows="8" placeholder="socks5://user:pass@1.2.3.4:1080&#10;http://5.6.7.8:8080&#10;9.10.11.12:3128:login:password&#10;13.14.15.16:8000"></textarea>
+        </div>
+        <div class="import-meta">
+          <span id="import-line-count">Строк: 0</span>
+          <label class="env-part">
+            <span>Протокол без префикса:</span>
+            <select id="import-default-proto" class="select">
+              <option value="Socks5">SOCKS5</option>
+              <option value="Http">HTTP</option>
+              <option value="Https">HTTPS</option>
+            </select>
+          </label>
+        </div>
+        <div id="import-error" class="form-error hidden"></div>
+      </form>
+      <footer class="modal-foot">
+        <div class="modal-foot-right">
+          <button id="btn-cancel-import" class="btn btn-secondary" type="button">Отмена</button>
+          <button id="btn-submit-import" class="btn btn-primary" type="submit" form="import-form">Импортировать</button>
+        </div>
+      </footer>
+    </section>
+  </div>
+
+  <div id="confirm-backdrop" class="modal-backdrop hidden" aria-hidden="true">
+    <section class="modal-card modal-sm" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+      <header class="modal-head">
+        <h2 id="confirm-title">Подтверждение</h2>
+      </header>
+      <div class="modal-body">
+        <p id="confirm-message" class="confirm-text"></p>
+      </div>
+      <footer class="modal-foot">
+        <div class="modal-foot-right">
+          <button id="confirm-cancel" class="btn btn-secondary" type="button">Отмена</button>
+          <button id="confirm-ok" class="btn btn-danger" type="button">Удалить</button>
+        </div>
+      </footer>
+    </section>
+  </div>
+
+  <div id="toast-host" class="toast-host" role="status" aria-live="polite"></div>
+
+  <script>
+/*__ICONS_JS__*/
+/*__IPC_JS__*/
+/*__STATE_JS__*/
+/*__SIDEBAR_JS__*/
+/*__PROFILES_VIEW_JS__*/
+/*__PROXIES_VIEW_JS__*/
+/*__EDITOR_MODAL_JS__*/
+/*__APP_JS__*/
+  </script>
+</body>
+</html>

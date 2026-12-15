@@ -1,0 +1,30 @@
+[package]
+name = "mimic-launcher"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+mimic-core = { path = "../mimic-core" }
+mimic-fingerprint = { path = "../mimic-fingerprint" }
+mimic-proxy = { path = "../mimic-proxy" }
+tokio.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+url.workspace = true
+bytes.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+rustls.workspace = true
+tokio-rustls.workspace = true
+rustls-pki-types.workspace = true
+webpki-roots.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

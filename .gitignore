@@ -1,0 +1,38 @@
+# Rust build artifacts
+/target
+/target-*
+**/*.rs.bk
+*.pdb
+
+# Environment files, credentials, and private proxy lists
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+proxies.txt
+*secret*
+
+# Local databases, runtime downloads, profile data, and packaging output
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite*
+/runtime/
+/profiles/
+/dist/
+*.app/
+*.dmg
+*.icns.tmp
+*.iconset/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~

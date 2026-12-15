@@ -1,0 +1,22 @@
+[package]
+name = "mimic-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+mimic-core = { path = "../../crates/mimic-core" }
+mimic-store = { path = "../../crates/mimic-store" }
+mimic-launcher = { path = "../../crates/mimic-launcher" }
+mimic-ui = { path = "../../crates/mimic-ui" }
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
+tao = { workspace = true }
+wry = { workspace = true }
+tokio = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSEvent", "NSImage", "NSMenu", "NSMenuItem"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSData", "NSString"] }
