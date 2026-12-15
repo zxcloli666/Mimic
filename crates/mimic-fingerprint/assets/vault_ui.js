@@ -1,114 +1,43 @@
 (() => {
-  const HOST_ATTR = "data-mimic-vault-ui";
+  const core = window.__mimicVaultUiCore;
+  if (!core) return;
 
-  const STYLES = `
-:host { all: initial; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
-.menu, .bar {
-  box-sizing: border-box;
-  color: #111827;
-  background: #ffffff;
-  border: 1px solid rgba(17, 24, 39, 0.14);
-  border-radius: 10px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14);
-  font-size: 13px;
-  line-height: 1.35;
-}
-.menu { width: 268px; max-width: calc(100vw - 16px); overflow: hidden; }
-.head {
-  padding: 8px 11px 6px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: #6b7280;
-  border-bottom: 1px solid rgba(17, 24, 39, 0.08);
-}
-.list { max-height: 210px; overflow-y: auto; padding: 4px; }
-.item, .action {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  box-sizing: border-box;
-  text-align: left;
-  background: transparent;
-  border: 0;
-  border-radius: 7px;
-  padding: 7px 9px;
-  cursor: pointer;
-  color: inherit;
-  font: inherit;
-}
-.item:hover, .action:hover { background: rgba(59, 130, 246, 0.10); }
-.title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sub { font-size: 11.5px; color: #6b7280; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.muted { padding: 9px 11px; font-size: 12px; color: #6b7280; }
-.sep { height: 1px; background: rgba(17, 24, 39, 0.08); margin: 2px 0; }
-.action { flex-direction: row; align-items: center; font-weight: 500; color: #2563eb; }
-.bar { width: 328px; max-width: calc(100vw - 24px); padding: 12px 14px; }
-.bar-title { font-size: 13px; font-weight: 600; margin-bottom: 4px; }
-.bar-sub { font-size: 12px; color: #6b7280; margin-bottom: 11px; word-break: break-all; }
-.bar-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.btn {
-  border-radius: 7px;
-  padding: 6px 12px;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  border: 1px solid rgba(17, 24, 39, 0.15);
-  background: transparent;
-  color: inherit;
-}
-.btn:hover { background: rgba(17, 24, 39, 0.06); }
-.btn-primary { background: #2563eb; border-color: #2563eb; color: #ffffff; }
-.btn-primary:hover { background: #1d4ed8; }
-@media (prefers-color-scheme: dark) {
-  .menu, .bar {
-    color: #f3f4f6;
-    background: #18181b;
-    border-color: rgba(255, 255, 255, 0.14);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
-  }
-  .head, .sub, .muted, .bar-sub { color: #a1a1aa; }
-  .head, .sep { border-color: rgba(255, 255, 255, 0.10); background-color: transparent; }
-  .sep { background: rgba(255, 255, 255, 0.10); }
-  .item:hover, .action:hover { background: rgba(96, 165, 250, 0.16); }
-  .action { color: #60a5fa; }
-  .btn { border-color: rgba(255, 255, 255, 0.16); }
-  .btn:hover { background: rgba(255, 255, 255, 0.08); }
-  .btn-primary { background: #3b82f6; border-color: #3b82f6; color: #ffffff; }
-  .btn-primary:hover { background: #2563eb; }
-}
-`;
-
-  function removeByKind(kind) {
-    const existing = document.querySelector(`[${HOST_ATTR}="${kind}"]`);
-    if (existing) existing.remove();
-  }
-
-  function createHost(kind, styleObj) {
-    removeByKind(kind);
-    const host = document.createElement("div");
-    host.setAttribute(HOST_ATTR, kind);
-    Object.assign(host.style, {
-      position: "fixed",
-      zIndex: "2147483647",
-      margin: "0",
-      padding: "0",
-      ...styleObj,
-    });
-    const shadow = host.attachShadow({ mode: "open" });
-    const style = document.createElement("style");
-    style.textContent = STYLES;
-    shadow.appendChild(style);
-    (document.documentElement || document.body).appendChild(host);
-    return { host, shadow };
+  function renderEntriesList(container, entries, fallbackHost, onSelect, emptyText) {
+    container.textContent = "";
+    if (!entries || entries.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "muted";
+      empty.textContent = emptyText || "Нет сохраненных паролей";
+      container.appendChild(empty);
+      return;
+    }
+    for (const entry of entries) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "item";
+      const title = document.createElement("span");
+      title.className = "title";
+      title.textContent = entry.title || fallbackHost || "Запись";
+      const sub = document.createElement("span");
+      sub.className = "sub";
+      sub.textContent = entry.username || "Без логина";
+      btn.appendChild(title);
+      btn.appendChild(sub);
+      btn.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        onSelect(entry);
+      });
+      container.appendChild(btn);
+    }
   }
 
   function renderDropdown(anchorRect, state, callbacks) {
-    const width = 268;
+    const width = 296;
     const left = Math.max(8, Math.min(anchorRect.left, window.innerWidth - width - 8));
-    const top = Math.min(anchorRect.bottom + 6, window.innerHeight - 120);
-    const { host, shadow } = createHost("dropdown", {
+    const spaceBelow = window.innerHeight - anchorRect.bottom - 10;
+    const top = spaceBelow >= 160 ? anchorRect.bottom + 6 : Math.max(8, anchorRect.top - 220);
+
+    const { host, shadow } = core.createHost("dropdown", {
       left: `${Math.round(left)}px`,
       top: `${Math.round(Math.max(8, top))}px`,
     });
@@ -118,44 +47,113 @@
 
     const head = document.createElement("div");
     head.className = "head";
-    head.textContent = "Mimic Пароли";
+    const headTitle = document.createElement("span");
+    headTitle.textContent = "Mimic Пароли";
+    const headHost = document.createElement("span");
+    headHost.className = "head-host";
+    headHost.textContent = state.host || "";
+    head.appendChild(headTitle);
+    head.appendChild(headHost);
     menu.appendChild(head);
 
     if (!state.unlocked) {
+      const box = document.createElement("div");
+      box.className = "unlock-box";
       const hint = document.createElement("div");
-      hint.className = "muted";
-      hint.textContent = "Хранилище закрыто";
-      menu.appendChild(hint);
-    } else if (state.entries.length === 0) {
-      const empty = document.createElement("div");
-      empty.className = "muted";
-      empty.textContent = "Нет сохраненных паролей";
-      menu.appendChild(empty);
+      hint.className = "sub";
+      hint.textContent = state.exists
+        ? "Хранилище закрыто. Введите мастер-пароль:"
+        : "Хранилище еще не создано. Задайте мастер-пароль:";
+      const passInput = document.createElement("input");
+      passInput.type = "password";
+      passInput.className = "field-input";
+      passInput.placeholder = "Мастер-пароль (.kdbx)";
+      const err = document.createElement("div");
+      err.className = "err";
+      const submitBtn = document.createElement("button");
+      submitBtn.type = "button";
+      submitBtn.className = "btn btn-primary";
+      submitBtn.textContent = state.exists ? "Разблокировать" : "Создать хранилище";
+
+      const runUnlock = async () => {
+        const pw = passInput.value;
+        if (!pw) {
+          err.textContent = "Введите мастер-пароль";
+          return;
+        }
+        submitBtn.disabled = true;
+        err.textContent = "";
+        const res = await callbacks.onUnlock(pw, !state.exists);
+        if (!res || !res.ok) {
+          submitBtn.disabled = false;
+          err.textContent =
+            res && res.error === "invalid_password"
+              ? "Неверный мастер-пароль"
+              : "Не удалось открыть хранилище";
+        }
+      };
+
+      submitBtn.addEventListener("click", runUnlock);
+      passInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          void runUnlock();
+        }
+      });
+
+      box.appendChild(hint);
+      box.appendChild(passInput);
+      box.appendChild(err);
+      box.appendChild(submitBtn);
+      menu.appendChild(box);
     } else {
       const list = document.createElement("div");
       list.className = "list";
-      for (const entry of state.entries) {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "item";
-        const title = document.createElement("span");
-        title.className = "title";
-        title.textContent = entry.title || state.host || "Запись";
-        const sub = document.createElement("span");
-        sub.className = "sub";
-        sub.textContent = entry.username || "Без логина";
-        btn.appendChild(title);
-        btn.appendChild(sub);
-        btn.addEventListener("mousedown", (e) => {
-          e.preventDefault();
-          callbacks.onSelect(entry);
-        });
-        list.appendChild(btn);
-      }
+      renderEntriesList(
+        list,
+        state.entries,
+        state.host,
+        callbacks.onSelect,
+        "Нет сохраненных паролей для этого сайта"
+      );
       menu.appendChild(list);
+
+      if (callbacks.onSearchAll) {
+        const sepSearch = document.createElement("div");
+        sepSearch.className = "sep";
+        menu.appendChild(sepSearch);
+
+        const searchWrap = document.createElement("div");
+        searchWrap.className = "search-wrap";
+        const searchInput = document.createElement("input");
+        searchInput.type = "search";
+        searchInput.className = "field-input";
+        searchInput.placeholder = "Выбрать из всех паролей...";
+        let timer = null;
+        searchInput.addEventListener("input", () => {
+          const q = searchInput.value.trim();
+          if (timer) clearTimeout(timer);
+          if (!q) {
+            renderEntriesList(
+              list,
+              state.entries,
+              state.host,
+              callbacks.onSelect,
+              "Нет сохраненных паролей для этого сайта"
+            );
+            return;
+          }
+          timer = setTimeout(async () => {
+            const all = await callbacks.onSearchAll(q);
+            renderEntriesList(list, all, state.host, callbacks.onSelect, "Ничего не найдено");
+          }, 140);
+        });
+        searchWrap.appendChild(searchInput);
+        menu.appendChild(searchWrap);
+      }
     }
 
-    if (callbacks.onGenerate) {
+    if (state.isPasswordField && callbacks.onGenerate) {
       const sep = document.createElement("div");
       sep.className = "sep";
       menu.appendChild(sep);
@@ -164,7 +162,7 @@
       const gen = document.createElement("button");
       gen.type = "button";
       gen.className = "action";
-      gen.textContent = "Сгенерировать пароль";
+      gen.textContent = "Сгенерировать надёжный пароль";
       gen.addEventListener("mousedown", (e) => {
         e.preventDefault();
         callbacks.onGenerate();
@@ -177,70 +175,52 @@
     return host;
   }
 
-  function renderSaveBar(info, callbacks) {
-    const { host, shadow } = createHost("save-bar", {
-      top: "14px",
-      right: "14px",
+  function syncKeyButtons(inputs, onKeyClick) {
+    if (!inputs || inputs.length === 0) {
+      core.removeByKind("keys");
+      return;
+    }
+    const { shadow } = core.createHost("keys", {
+      inset: "0",
+      pointerEvents: "none",
+      zIndex: "2147483646",
     });
 
-    const bar = document.createElement("div");
-    bar.className = "bar";
+    for (const input of inputs) {
+      const rect = input.getBoundingClientRect();
+      if (rect.width < 48 || rect.height < 18) continue;
+      if (rect.bottom < 0 || rect.top > window.innerHeight) continue;
+      if (rect.right < 0 || rect.left > window.innerWidth) continue;
 
-    const title = document.createElement("div");
-    title.className = "bar-title";
-    title.textContent = `Сохранить пароль для ${info.host} в Mimic (.kdbx)?`;
-    bar.appendChild(title);
-
-    const sub = document.createElement("div");
-    sub.className = "bar-sub";
-    sub.textContent = info.username || "Без логина";
-    bar.appendChild(sub);
-
-    const actions = document.createElement("div");
-    actions.className = "bar-actions";
-
-    const dismiss = document.createElement("button");
-    dismiss.type = "button";
-    dismiss.className = "btn";
-    dismiss.textContent = "Не сейчас";
-    dismiss.addEventListener("click", () => {
-      removeByKind("save-bar");
-      callbacks.onDismiss();
-    });
-
-    const save = document.createElement("button");
-    save.type = "button";
-    save.className = "btn btn-primary";
-    save.textContent = "Сохранить";
-    save.addEventListener("click", async () => {
-      save.disabled = true;
-      save.textContent = "Сохранение...";
-      const ok = await callbacks.onSave();
-      if (ok) {
-        save.textContent = "Сохранено";
-        setTimeout(() => removeByKind("save-bar"), 700);
-      } else {
-        save.disabled = false;
-        save.textContent = "Сохранить";
-      }
-    });
-
-    actions.appendChild(dismiss);
-    actions.appendChild(save);
-    bar.appendChild(actions);
-    shadow.appendChild(bar);
-    return host;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "key-btn";
+      btn.title = "Подставить из Mimic Пароли";
+      btn.innerHTML = core.KEY_SVG;
+      btn.style.top = `${Math.round(rect.top + (rect.height - 24) / 2)}px`;
+      btn.style.left = `${Math.round(rect.right - 28)}px`;
+      btn.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onKeyClick(input);
+      });
+      shadow.appendChild(btn);
+    }
   }
 
   window.__mimicVaultUi = {
     renderDropdown,
-    renderSaveBar,
-    closeDropdown: () => removeByKind("dropdown"),
-    closeSaveBar: () => removeByKind("save-bar"),
-    isDropdownOpen: () => Boolean(document.querySelector(`[${HOST_ATTR}="dropdown"]`)),
-    containsTarget: (node) => {
-      const dd = document.querySelector(`[${HOST_ATTR}="dropdown"]`);
-      return Boolean(dd && (dd === node || dd.contains(node)));
-    },
+    syncKeyButtons,
+    closeDropdown: () => core.removeByKind("dropdown"),
+    closeSaveBar: () => core.removeByKind("save-bar"),
+    isDropdownOpen: () => Boolean(document.querySelector(`[${core.HOST_ATTR}="dropdown"]`)),
+    containsTarget: (node) =>
+      core.containsKind("dropdown", node) ||
+      core.containsKind("save-bar", node) ||
+      core.containsKind("keys", node),
   };
 })();

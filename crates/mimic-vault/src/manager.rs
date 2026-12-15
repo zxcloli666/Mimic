@@ -12,21 +12,21 @@ use uuid::Uuid;
 
 #[derive(Clone)]
 pub struct VaultManager {
-    inner: Arc<VaultInner>,
+    pub(crate) inner: Arc<VaultInner>,
 }
 
-struct VaultInner {
-    path: PathBuf,
-    state: Mutex<Option<UnlockedVault>>,
+pub(crate) struct VaultInner {
+    pub(crate) path: PathBuf,
+    pub(crate) state: Mutex<Option<UnlockedVault>>,
 }
 
-struct UnlockedVault {
-    master_password: SecretPassword,
-    entries: Vec<VaultEntry>,
-    file_stamp: Option<(u64, SystemTime)>,
+pub(crate) struct UnlockedVault {
+    pub(crate) master_password: SecretPassword,
+    pub(crate) entries: Vec<VaultEntry>,
+    pub(crate) file_stamp: Option<(u64, SystemTime)>,
 }
 
-struct SecretPassword(Vec<u8>);
+pub(crate) struct SecretPassword(Vec<u8>);
 
 impl SecretPassword {
     fn new(s: &str) -> Self {
@@ -244,7 +244,7 @@ impl VaultManager {
     }
 }
 
-fn normalize_entry(mut entry: VaultEntry) -> VaultEntry {
+pub(crate) fn normalize_entry(mut entry: VaultEntry) -> VaultEntry {
     entry.id = entry.id.trim().to_string();
     if entry.id.is_empty() {
         entry.id = Uuid::new_v4().to_string();
@@ -263,14 +263,14 @@ fn normalize_entry(mut entry: VaultEntry) -> VaultEntry {
     entry
 }
 
-fn persist_locked(path: &Path, state: &mut UnlockedVault) -> Result<(), VaultError> {
+pub(crate) fn persist_locked(path: &Path, state: &mut UnlockedVault) -> Result<(), VaultError> {
     let encrypted = encrypt_kdbx(&state.entries, state.master_password.as_str())?;
     write_atomic_private(path, &encrypted)?;
     state.file_stamp = read_file_stamp(path);
     Ok(())
 }
 
-fn refresh_if_modified(path: &Path, state: &mut UnlockedVault) -> Result<(), VaultError> {
+pub(crate) fn refresh_if_modified(path: &Path, state: &mut UnlockedVault) -> Result<(), VaultError> {
     let current = read_file_stamp(path);
     if current.is_some() && current != state.file_stamp {
         let raw = fs::read(path)?;

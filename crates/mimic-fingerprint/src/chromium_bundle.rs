@@ -1,7 +1,7 @@
 use crate::FingerprintError;
 use crate::chromium_newtab::generate_newtab_assets;
 use crate::chromium_rules::generate_dnr_rules_json;
-use crate::chromium_vault::generate_vault_extension_assets;
+use crate::chromium_vault::{VAULT_EXTENSION_FILES, generate_vault_extension_assets};
 use crate::js_generator::generate_fingerprint_script;
 use mimic_core::{FingerprintSpec, ProfilePaths};
 use serde::Serialize;
@@ -16,10 +16,18 @@ struct ChromiumManifest {
     permissions: Vec<&'static str>,
     host_permissions: Vec<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    action: Option<ChromiumAction>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     background: Option<ChromiumBackground>,
     declarative_net_request: DeclarativeNetRequest,
     chrome_url_overrides: ChromeUrlOverrides,
     content_scripts: Vec<ChromiumContentScript>,
+}
+
+#[derive(Serialize)]
+struct ChromiumAction {
+    default_popup: &'static str,
+    default_title: &'static str,
 }
 
 #[derive(Serialize)]
@@ -82,32 +90,48 @@ pub fn write_chromium_bundle_with_vault(
         world: "MAIN",
     }];
 
-    let background = if vault_cfg.is_some() {
+    let mut permissions = vec![
+        "declarativeNetRequest",
+        "declarativeNetRequestWithHostAccess",
+    ];
+
+    let (action, background) = if vault_cfg.is_some() {
+        permissions.extend(["tabs", "activeTab", "storage"]);
         content_scripts.push(ChromiumContentScript {
             matches: vec!["<all_urls>"],
-            js: vec!["vault_ui.js", "vault_autofill.js"],
+            js: vec![
+                "vault_dom.js",
+                "vault_ui_styles.js",
+                "vault_ui.js",
+                "vault_save_bar.js",
+                "vault_autofill.js",
+            ],
             run_at: "document_idle",
             all_frames: true,
             match_about_blank: false,
             match_origin_as_fallback: false,
             world: "ISOLATED",
         });
-        Some(ChromiumBackground {
-            service_worker: "vault_bg.js",
-        })
+        (
+            Some(ChromiumAction {
+                default_popup: "vault_popup.html",
+                default_title: "Mimic Пароли",
+            }),
+            Some(ChromiumBackground {
+                service_worker: "vault_bg.js",
+            }),
+        )
     } else {
-        None
+        (None, None)
     };
 
     let manifest = ChromiumManifest {
         manifest_version: 3,
         name: "Mimic Environment",
         version: "1.0.0",
-        permissions: vec![
-            "declarativeNetRequest",
-            "declarativeNetRequestWithHostAccess",
-        ],
+        permissions,
         host_permissions: vec!["<all_urls>"],
+        action,
         background,
         declarative_net_request: DeclarativeNetRequest {
             rule_resources: vec![RuleResource {
@@ -138,11 +162,18 @@ pub fn write_chromium_bundle_with_vault(
 
     if let Some((bridge_url, token)) = vault_cfg {
         let vault_assets = generate_vault_extension_assets(profile_id, bridge_url, token);
+        fs::write(paths.extension_dir.join("vault_bg_store.js"), vault_assets.background_store_js)?;
         fs::write(paths.extension_dir.join("vault_bg.js"), vault_assets.background_js)?;
+        fs::write(paths.extension_dir.join("vault_dom.js"), vault_assets.dom_js)?;
+        fs::write(paths.extension_dir.join("vault_ui_styles.js"), vault_assets.ui_styles_js)?;
         fs::write(paths.extension_dir.join("vault_ui.js"), vault_assets.ui_js)?;
+        fs::write(paths.extension_dir.join("vault_save_bar.js"), vault_assets.save_bar_js)?;
         fs::write(paths.extension_dir.join("vault_autofill.js"), vault_assets.autofill_js)?;
+        fs::write(paths.extension_dir.join("vault_popup.html"), vault_assets.popup_html)?;
+        fs::write(paths.extension_dir.join("vault_popup.css"), vault_assets.popup_css)?;
+        fs::write(paths.extension_dir.join("vault_popup.js"), vault_assets.popup_js)?;
     } else {
-        for stale in ["vault_bg.js", "vault_ui.js", "vault_autofill.js"] {
+        for stale in VAULT_EXTENSION_FILES {
             let _ = fs::remove_file(paths.extension_dir.join(stale));
         }
     }

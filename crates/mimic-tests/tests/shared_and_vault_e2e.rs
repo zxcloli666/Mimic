@@ -1,12 +1,16 @@
-use chrono::Utc;
 use mimic_core::{AppDirs, Profile, ProfilePaths, TargetBrowser, TargetOs};
 use mimic_launcher::{LaunchManager, LaunchOptions, RuntimeManager, VaultBridgeEndpoint};
 use mimic_store::ProfileStore;
 use mimic_tests::mcp_harness::{
-    IFRAME_HTML, LOGIN_HTML, McpClient, SMM_PAGE_HTML, assert_no_orphans, http_get_local,
-    pid_alive, resolve_mcp_binary, spawn_html_router,
+    IFRAME_HTML, McpClient, SMM_PAGE_HTML, assert_no_orphans, http_get_local, pid_alive,
+    resolve_mcp_binary, spawn_html_router,
 };
-use mimic_vault::{KDBX_MAGIC, VAULT_TOKEN_HEADER, VaultBridgeServer, VaultEntry, VaultError, VaultManager};
+use mimic_tests::vault_e2e_fixtures::{
+    CLICK_DROPDOWN_ITEM_JS, CLICK_KEY_BTN_JS, CLICK_SAVE_BAR_JS, DASHBOARD_HTML, INLINE_UNLOCK_JS,
+    LOGIN_UPDATE_HTML, PROBE_DROPDOWN_JS, PROBE_SAVE_BAR_JS, STEP1_EMAIL_HTML, STEP2_PASS_HTML,
+    http_post_json_local, poll_eval, verify_bridge_lock_unlock_and_search, wait_kdbx_entry,
+};
+use mimic_vault::{KDBX_MAGIC, VAULT_TOKEN_HEADER, VaultBridgeServer, VaultError, VaultManager};
 use serde_json::{Value, json};
 use std::fs;
 use std::time::Duration;
@@ -165,62 +169,41 @@ async fn keepass_kdbx_vault_and_browser_autofill_bridge() {
     let browser = runtime.managed_binary().expect("Mimic Browser.app must be installed");
     let mcp_bin = resolve_mcp_binary();
     let temp = TempDir::new().unwrap();
-    let login_origin = spawn_html_router(vec![("/login", LOGIN_HTML)]).await;
-    let login_url = format!("{login_origin}/login");
+    let origin = spawn_html_router(vec![
+        ("/step1", STEP1_EMAIL_HTML), ("/step2", STEP2_PASS_HTML),
+        ("/dashboard", DASHBOARD_HTML), ("/login", LOGIN_UPDATE_HTML),
+    ]).await;
 
-    // Create real .kdbx file and verify KDBX 3.1 magic header + encryption.
+    // Create real .kdbx file and verify KDBX 3.1 magic header + bridge token auth.
     let vault_path = AppDirs::default_vault_path(temp.path());
     let vault = VaultManager::new(vault_path.clone());
     let st = vault.create_vault("MasterPass!2026").unwrap();
     assert!(st.exists && st.unlocked);
-    let raw_bytes = fs::read(&vault_path).unwrap();
-    assert!(raw_bytes.starts_with(&KDBX_MAGIC), "missing KDBX 3.1 magic bytes");
+    assert!(fs::read(&vault_path).unwrap().starts_with(&KDBX_MAGIC), "missing KDBX 3.1 magic");
 
-    let secret_pw = "SuperSecretPass!99";
-    vault.save_entry(VaultEntry {
-        id: String::new(),
-        title: "Local Login".into(),
-        url: login_url.clone(),
-        username: "alice@mimic.test".into(),
-        password: secret_pw.into(),
-        notes: "e2e".into(),
-        profile_id: None,
-        updated_at: Utc::now(),
-    }).unwrap();
-    let raw_after = fs::read(&vault_path).unwrap();
-    assert!(!raw_after.windows(secret_pw.len()).any(|w| w == secret_pw.as_bytes()), "plaintext password leaked in .kdbx");
-
-    // Start VaultBridgeServer and verify token auth (401 on wrong token, 200 on valid).
     let mut bridge = VaultBridgeServer::start(vault.clone()).await.unwrap();
-    let (status_bad, _) = http_get_local(bridge.port(), "/v1/status", Some((VAULT_TOKEN_HEADER, "wrong-token"))).await;
-    assert_eq!(status_bad, 401, "expected 401 for wrong bridge token");
-    let (status_ok, body_ok) = http_get_local(bridge.port(), "/v1/status", Some((VAULT_TOKEN_HEADER, bridge.token()))).await;
-    assert_eq!(status_ok, 200, "expected 200 for valid bridge token: {body_ok}");
+    let (st_bad, _) = http_get_local(bridge.port(), "/v1/status", Some((VAULT_TOKEN_HEADER, "bad"))).await;
+    assert_eq!(st_bad, 401);
+    let (st_ok, _) = http_get_local(bridge.port(), "/v1/status", Some((VAULT_TOKEN_HEADER, bridge.token()))).await;
+    assert_eq!(st_ok, 200);
 
     // Launch real Mimic Browser.app wired to VaultBridgeServer.
     let store = ProfileStore::open(&temp.path().join("mimic.db")).unwrap();
-    let profile = Profile::new("Vault Autofill Profile", TargetBrowser::Chrome, TargetOs::MacOs);
+    let profile = Profile::new("Vault UX E2E Profile", TargetBrowser::Chrome, TargetOs::MacOs);
     store.create_profile(&profile).unwrap();
     let paths = ProfilePaths::for_profile(temp.path(), &profile.id).unwrap();
     let launcher = LaunchManager::new(temp.path().to_path_buf());
-    let session = launcher
-        .attach_or_launch_profile_with_binary_options(
-            &profile,
-            &paths,
-            None,
-            &browser,
-            LaunchOptions {
-                enable_cdp: true,
-                vault_bridge: Some(VaultBridgeEndpoint {
-                    base_url: bridge.base_url().to_string(),
-                    token: bridge.token().to_string(),
-                }),
-            },
-        )
-        .await
-        .expect("launch with vault bridge");
+    let session = launcher.attach_or_launch_profile_with_binary_options(
+        &profile, &paths, None, &browser,
+        LaunchOptions {
+            enable_cdp: true,
+            vault_bridge: Some(VaultBridgeEndpoint {
+                base_url: bridge.base_url().to_string(),
+                token: bridge.token().to_string(),
+            }),
+        },
+    ).await.expect("launch with vault bridge");
 
-    // Verify Chromium built-in password manager & macOS Keychain prompts are disabled.
     let prefs: Value = serde_json::from_str(
         &fs::read_to_string(paths.browser_data_dir.join("Default/Preferences")).unwrap(),
     ).unwrap();
@@ -228,51 +211,75 @@ async fn keepass_kdbx_vault_and_browser_autofill_bridge() {
     assert_eq!(prefs["credentials_enable_autosignin"], false);
     assert_eq!(prefs["profile"]["password_manager_enabled"], false);
 
-    // Attach mimic-mcp, navigate to login form, trigger Shadow DOM dropdown & autofill.
     let mut mcp = McpClient::spawn(&mcp_bin, temp.path(), &browser.binary_path);
     mcp.init().await;
     mcp.call_tool_json("launch_profile", json!({ "profile_id": profile.id })).await;
-    mcp.call_tool_json("browser_navigate", json!({ "profile_id": profile.id, "url": login_url })).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    mcp.call_tool_json("browser_click", json!({ "profile_id": profile.id, "selector": "#pass" })).await;
 
-    let mut dropdown_text = String::new();
-    for _ in 0..20 {
-        let probe = mcp.call_tool_json("browser_eval", json!({
-            "profile_id": profile.id,
-            "expression": "(() => { const h = document.querySelector('[data-mimic-vault-ui=\"dropdown\"]'); return h && h.shadowRoot ? h.shadowRoot.textContent : ''; })()"
-        })).await;
-        dropdown_text = probe["value"].as_str().unwrap_or("").to_string();
-        if dropdown_text.contains("alice@mimic.test") {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(150)).await;
-    }
-    assert!(dropdown_text.contains("Mimic Пароли"), "Shadow DOM header missing: {dropdown_text}");
-    assert!(dropdown_text.contains("alice@mimic.test"), "Shadow DOM entry missing: {dropdown_text}");
+    let pid = profile.id.as_str();
 
-    let filled = mcp.call_tool_json("browser_eval", json!({
-        "profile_id": profile.id,
-        "expression": "(() => { const h = document.querySelector('[data-mimic-vault-ui=\"dropdown\"]'); const item = h.shadowRoot.querySelector('.item'); item.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); return { user: document.getElementById('user').value, pass: document.getElementById('pass').value }; })()"
-    })).await;
-    assert_eq!(filled["value"]["user"].as_str(), Some("alice@mimic.test"));
-    assert_eq!(filled["value"]["pass"].as_str(), Some(secret_pw));
+    // (a) 2-step login across redirect -> save bubble on /dashboard -> encrypted .kdbx persistence.
+    mcp.call_tool_json("browser_navigate", json!({ "profile_id": pid, "url": format!("{origin}/step1") })).await;
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    mcp.call_tool_json("browser_type", json!({ "profile_id": pid, "selector": "#email", "text": "smm@example.test", "clear": true })).await;
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    mcp.call_tool_json("browser_click", json!({ "profile_id": pid, "selector": "#next-btn" })).await;
+    let p2 = poll_eval(&mut mcp, pid, "location.pathname", 20, |v| v.as_str() == Some("/step2")).await;
+    assert_eq!(p2.as_str(), Some("/step2"));
+
+    mcp.call_tool_json("browser_type", json!({ "profile_id": pid, "selector": "#step2-pass", "text": "SuperPass!2026", "clear": true })).await;
+    mcp.call_tool_json("browser_click", json!({ "profile_id": pid, "selector": "#signin-btn" })).await;
+    let dash = poll_eval(&mut mcp, pid, "location.pathname", 20, |v| v.as_str() == Some("/dashboard")).await;
+    assert_eq!(dash.as_str(), Some("/dashboard"));
+
+    let save_bar = poll_eval(&mut mcp, pid, PROBE_SAVE_BAR_JS, 25, |v| !v.is_null()).await;
+    assert!(save_bar["title"].as_str().unwrap_or("").contains("Сохранить пароль"), "save bar missing on /dashboard: {save_bar}");
+    assert_eq!(save_bar["username"].as_str(), Some("smm@example.test"));
+    assert_eq!(save_bar["password"].as_str(), Some("SuperPass!2026"));
+    let clicked = mcp.call_tool_json("browser_eval", json!({ "profile_id": pid, "expression": CLICK_SAVE_BAR_JS })).await;
+    assert_eq!(clicked["value"].as_bool(), Some(true));
+    let saved = wait_kdbx_entry(&vault_path, "MasterPass!2026", "smm@example.test", "SuperPass!2026").await;
+    assert_eq!(saved.len(), 1);
+
+    // (b) On-demand autofill via inline key badge + picker on /login.
+    mcp.call_tool_json("browser_navigate", json!({ "profile_id": pid, "url": format!("{origin}/login") })).await;
+    let key_clicked = poll_eval(&mut mcp, pid, CLICK_KEY_BTN_JS, 25, |v| v.as_bool() == Some(true)).await;
+    assert_eq!(key_clicked.as_bool(), Some(true), "inline key button did not render");
+    let picker = poll_eval(&mut mcp, pid, PROBE_DROPDOWN_JS, 20, |v| v.as_str().unwrap_or("").contains("smm@example.test")).await;
+    let picker_txt = picker.as_str().unwrap_or("");
+    assert!(picker_txt.contains("Mimic Пароли") && picker_txt.contains("smm@example.test"), "picker missing entry: {picker_txt}");
+    let filled = mcp.call_tool_json("browser_eval", json!({ "profile_id": pid, "expression": CLICK_DROPDOWN_ITEM_JS })).await;
+    assert_eq!(filled["value"]["user"].as_str(), Some("smm@example.test"));
+    assert_eq!(filled["value"]["pass"].as_str(), Some("SuperPass!2026"));
+
+    // (c) Password update detection -> updates existing .kdbx entry without duplicating.
+    mcp.call_tool_json("browser_type", json!({ "profile_id": pid, "selector": "#pass", "text": "NewPass!2027", "clear": true })).await;
+    mcp.call_tool_json("browser_click", json!({ "profile_id": pid, "selector": "#login-submit" })).await;
+    let upd_bar = poll_eval(&mut mcp, pid, PROBE_SAVE_BAR_JS, 25, |v| v["title"].as_str().unwrap_or("").contains("Обновить пароль")).await;
+    assert!(upd_bar["title"].as_str().unwrap_or("").contains("Обновить пароль"), "update bar missing: {upd_bar}");
+    assert_eq!(upd_bar["username"].as_str(), Some("smm@example.test"));
+    assert_eq!(upd_bar["password"].as_str(), Some("NewPass!2027"));
+    let upd_click = mcp.call_tool_json("browser_eval", json!({ "profile_id": pid, "expression": CLICK_SAVE_BAR_JS })).await;
+    assert_eq!(upd_click["value"].as_bool(), Some(true));
+    let updated = wait_kdbx_entry(&vault_path, "MasterPass!2026", "smm@example.test", "NewPass!2027").await;
+    assert_eq!(updated.len(), 1, "expected in-place update without duplicate entry");
+
+    // (d) Lock/unlock bridge endpoints (403/200), /v1/entries search, and inline Shadow DOM unlock.
+    verify_bridge_lock_unlock_and_search(bridge.port(), bridge.token(), "MasterPass!2026", "smm@example.test", "NewPass!2027").await;
+    let (st_lk, _) = http_post_json_local(bridge.port(), "/v1/lock", Some((VAULT_TOKEN_HEADER, bridge.token())), &json!({})).await;
+    assert_eq!(st_lk, 200);
+    let _ = poll_eval(&mut mcp, pid, CLICK_KEY_BTN_JS, 20, |v| v.as_bool() == Some(true)).await;
+    let locked_ui = poll_eval(&mut mcp, pid, PROBE_DROPDOWN_JS, 20, |v| v.as_str().unwrap_or("").contains("Разблокировать")).await;
+    assert!(locked_ui.as_str().unwrap_or("").contains("Разблокировать"), "locked picker missing unlock form: {locked_ui}");
+    let unlock_click = mcp.call_tool_json("browser_eval", json!({ "profile_id": pid, "expression": INLINE_UNLOCK_JS })).await;
+    assert_eq!(unlock_click["value"].as_bool(), Some(true));
+    let unlocked_ui = poll_eval(&mut mcp, pid, PROBE_DROPDOWN_JS, 25, |v| v.as_str().unwrap_or("").contains("smm@example.test")).await;
+    assert!(unlocked_ui.as_str().unwrap_or("").contains("smm@example.test"), "inline unlock did not load entries: {unlocked_ui}");
 
     mcp.close_and_wait().await;
     assert!(launcher.stop_profile(&profile.id).await.unwrap());
     bridge.shutdown();
-
-    // Verify lock, wrong-password rejection, and re-unlock persistence across VaultManager instances.
     vault.lock();
     assert!(matches!(vault.list_entries(None, None), Err(VaultError::Locked)));
-    let reloaded = VaultManager::new(vault_path);
-    assert!(matches!(reloaded.unlock("wrong-pass"), Err(VaultError::InvalidPassword)));
-    let unlocked = reloaded.unlock("MasterPass!2026").unwrap();
-    assert_eq!(unlocked.entry_count, 1);
-    let entries = reloaded.list_entries(None, None).unwrap();
-    assert_eq!(entries[0].username, "alice@mimic.test");
-    assert_eq!(entries[0].password, secret_pw);
-
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(!pid_alive(session.pid));
     assert_no_orphans(temp.path());

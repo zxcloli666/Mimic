@@ -5,7 +5,7 @@ use std::fs;
 use tempfile::TempDir;
 
 #[test]
-fn write_chromium_bundle_with_vault_adds_isolated_autofill_and_worker() {
+fn write_chromium_bundle_with_vault_adds_isolated_autofill_worker_and_popup() {
     let dir = TempDir::new().unwrap();
     let paths = ProfilePaths::for_profile(dir.path(), &ProfileId::from("p-vault-1")).unwrap();
     let spec = FingerprintSpec::preset(TargetBrowser::Chrome, TargetOs::MacOs, 7);
@@ -22,6 +22,14 @@ fn write_chromium_bundle_with_vault_adds_isolated_autofill_and_worker() {
     let manifest: Value = serde_json::from_str(&manifest_raw).unwrap();
 
     assert_eq!(manifest["background"]["service_worker"], "vault_bg.js");
+    assert_eq!(manifest["action"]["default_popup"], "vault_popup.html");
+    assert_eq!(manifest["action"]["default_title"], "Mimic Пароли");
+
+    let perms = manifest["permissions"].as_array().unwrap();
+    for expected in ["declarativeNetRequest", "tabs", "activeTab", "storage"] {
+        assert!(perms.iter().any(|p| p == expected), "missing permission {expected}");
+    }
+
     let scripts = manifest["content_scripts"].as_array().unwrap();
     assert_eq!(scripts.len(), 2);
     assert_eq!(scripts[0]["world"], "MAIN");
@@ -29,7 +37,13 @@ fn write_chromium_bundle_with_vault_adds_isolated_autofill_and_worker() {
     assert_eq!(scripts[1]["run_at"], "document_idle");
     assert_eq!(
         scripts[1]["js"],
-        serde_json::json!(["vault_ui.js", "vault_autofill.js"])
+        serde_json::json!([
+            "vault_dom.js",
+            "vault_ui_styles.js",
+            "vault_ui.js",
+            "vault_save_bar.js",
+            "vault_autofill.js"
+        ])
     );
 
     let bg = fs::read_to_string(ext_dir.join("vault_bg.js")).unwrap();
@@ -37,28 +51,67 @@ fn write_chromium_bundle_with_vault_adds_isolated_autofill_and_worker() {
     assert!(bg.contains("deadbeef01234567"));
     assert!(bg.contains("p-vault-1"));
     assert!(bg.contains("X-Mimic-Vault-Token"));
+    assert!(bg.contains("/v1/entries"));
+    assert!(bg.contains("/v1/unlock"));
+    assert!(bg.contains("/v1/create"));
+    assert!(bg.contains("capture_credentials"));
 
-    if let Ok(output) = std::process::Command::new("node")
-        .arg("--check")
-        .arg(ext_dir.join("vault_bg.js"))
-        .output()
-    {
-        assert!(
-            output.status.success(),
-            "vault_bg.js syntax error: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+    let js_files = [
+        "vault_bg_store.js",
+        "vault_bg.js",
+        "vault_dom.js",
+        "vault_ui_styles.js",
+        "vault_ui.js",
+        "vault_save_bar.js",
+        "vault_autofill.js",
+        "vault_popup.js",
+    ];
+    for file in js_files {
+        let path = ext_dir.join(file);
+        assert!(path.is_file(), "missing {file}");
+        if let Ok(output) = std::process::Command::new("node")
+            .arg("--check")
+            .arg(&path)
+            .output()
+        {
+            assert!(
+                output.status.success(),
+                "{file} syntax error: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        if file != "vault_bg.js" {
+            let content = fs::read_to_string(&path).unwrap();
+            assert!(!content.contains("deadbeef01234567"), "token leaked into {file}");
+        }
     }
 
+    let ui_styles = fs::read_to_string(ext_dir.join("vault_ui_styles.js")).unwrap();
+    assert!(ui_styles.contains("attachShadow"));
+    assert!(ui_styles.contains("key-btn"));
+
     let ui = fs::read_to_string(ext_dir.join("vault_ui.js")).unwrap();
-    assert!(ui.contains("attachShadow"));
     assert!(ui.contains("Mimic Пароли"));
-    assert!(!ui.contains("deadbeef01234567"));
+    assert!(ui.contains("Выбрать из всех паролей..."));
+
+    let save_bar = fs::read_to_string(ext_dir.join("vault_save_bar.js")).unwrap();
+    assert!(save_bar.contains("Обновить пароль в Mimic?"));
+    assert!(save_bar.contains("Сохранить пароль в Mimic?"));
 
     let autofill = fs::read_to_string(ext_dir.join("vault_autofill.js")).unwrap();
     assert!(autofill.contains("vault_match"));
     assert!(autofill.contains("vault_save"));
-    assert!(!autofill.contains("deadbeef01234567"));
+    assert!(autofill.contains("fill_credentials"));
+    assert!(autofill.contains("check_pending_save"));
+
+    let popup_html = fs::read_to_string(ext_dir.join("vault_popup.html")).unwrap();
+    let popup_css = fs::read_to_string(ext_dir.join("vault_popup.css")).unwrap();
+    assert!(popup_html.contains("vault_popup.js"));
+    assert!(popup_html.contains("Mimic Пароли"));
+    assert!(!popup_html.contains("http://"));
+    assert!(!popup_html.contains("href=\"https://"));
+    assert!(!popup_html.contains("src=\"https://"));
+    assert!(!popup_css.contains("http://") && !popup_css.contains("https://"));
 
     let fp = fs::read_to_string(ext_dir.join("fingerprint.js")).unwrap();
     assert!(!fp.contains("deadbeef01234567"));
@@ -67,6 +120,20 @@ fn write_chromium_bundle_with_vault_adds_isolated_autofill_and_worker() {
     let manifest_no_vault: Value =
         serde_json::from_str(&fs::read_to_string(ext_dir.join("manifest.json")).unwrap()).unwrap();
     assert!(manifest_no_vault.get("background").is_none());
+    assert!(manifest_no_vault.get("action").is_none());
     assert_eq!(manifest_no_vault["content_scripts"].as_array().unwrap().len(), 1);
-    assert!(!ext_dir.join("vault_bg.js").exists());
+    for stale in [
+        "vault_bg_store.js",
+        "vault_bg.js",
+        "vault_dom.js",
+        "vault_ui_styles.js",
+        "vault_ui.js",
+        "vault_save_bar.js",
+        "vault_autofill.js",
+        "vault_popup.html",
+        "vault_popup.css",
+        "vault_popup.js",
+    ] {
+        assert!(!ext_dir.join(stale).exists(), "stale {stale} was not cleaned up");
+    }
 }

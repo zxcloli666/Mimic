@@ -1,10 +1,38 @@
+const VAULT_BG_STORE_JS: &str = include_str!("../assets/vault_bg_store.js");
+const VAULT_BG_JS: &str = include_str!("../assets/vault_bg.js");
+const VAULT_DOM_JS: &str = include_str!("../assets/vault_dom.js");
+const VAULT_UI_STYLES_JS: &str = include_str!("../assets/vault_ui_styles.js");
 const VAULT_UI_JS: &str = include_str!("../assets/vault_ui.js");
+const VAULT_SAVE_BAR_JS: &str = include_str!("../assets/vault_save_bar.js");
 const VAULT_AUTOFILL_JS: &str = include_str!("../assets/vault_autofill.js");
+const VAULT_POPUP_HTML: &str = include_str!("../assets/vault_popup.html");
+const VAULT_POPUP_CSS: &str = include_str!("../assets/vault_popup.css");
+const VAULT_POPUP_JS: &str = include_str!("../assets/vault_popup.js");
+
+pub const VAULT_EXTENSION_FILES: &[&str] = &[
+    "vault_bg_store.js",
+    "vault_bg.js",
+    "vault_dom.js",
+    "vault_ui_styles.js",
+    "vault_ui.js",
+    "vault_save_bar.js",
+    "vault_autofill.js",
+    "vault_popup.html",
+    "vault_popup.css",
+    "vault_popup.js",
+];
 
 pub struct VaultExtensionAssets {
+    pub background_store_js: &'static str,
     pub background_js: String,
+    pub dom_js: &'static str,
+    pub ui_styles_js: &'static str,
     pub ui_js: &'static str,
+    pub save_bar_js: &'static str,
     pub autofill_js: &'static str,
+    pub popup_html: &'static str,
+    pub popup_css: &'static str,
+    pub popup_js: &'static str,
 }
 
 pub fn generate_vault_extension_assets(
@@ -18,78 +46,19 @@ pub fn generate_vault_extension_assets(
     let profile_lit = serde_json::to_string(profile_id).unwrap_or_else(|_| "\"\"".to_string());
 
     let background_js = format!(
-        r#"const BRIDGE_URL = {base_lit};
-const BRIDGE_TOKEN = {token_lit};
-const PROFILE_ID = {profile_lit};
-
-async function bridgeRequest(path, method, body) {{
-  const headers = {{
-    "X-Mimic-Vault-Token": BRIDGE_TOKEN,
-  }};
-  const init = {{ method, headers }};
-  if (body !== undefined) {{
-    headers["Content-Type"] = "application/json";
-    init.body = JSON.stringify(body);
-  }}
-  const res = await fetch(`${{BRIDGE_URL}}${{path}}`, init);
-  if (!res.ok) {{
-    return {{ ok: false, status: res.status }};
-  }}
-  const data = await res.json();
-  return {{ ok: true, ...data }};
-}}
-
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {{
-  if (!msg || typeof msg.type !== "string") {{
-    return false;
-  }}
-
-  (async () => {{
-    try {{
-      if (msg.type === "vault_status") {{
-        sendResponse(await bridgeRequest("/v1/status", "GET"));
-        return;
-      }}
-      if (msg.type === "vault_match") {{
-        const params = new URLSearchParams();
-        params.set("url", typeof msg.url === "string" ? msg.url : "");
-        if (PROFILE_ID) {{
-          params.set("profile_id", PROFILE_ID);
-        }}
-        sendResponse(await bridgeRequest(`/v1/match?${{params.toString()}}`, "GET"));
-        return;
-      }}
-      if (msg.type === "vault_save") {{
-        const payload = {{
-          title: typeof msg.title === "string" ? msg.title : "",
-          url: typeof msg.url === "string" ? msg.url : "",
-          username: typeof msg.username === "string" ? msg.username : "",
-          password: typeof msg.password === "string" ? msg.password : "",
-          profile_id: PROFILE_ID || null,
-        }};
-        sendResponse(await bridgeRequest("/v1/save", "POST", payload));
-        return;
-      }}
-      if (msg.type === "vault_generate") {{
-        const len = Number.isFinite(msg.length) ? Math.max(8, Math.min(128, Math.trunc(msg.length))) : 20;
-        const symbols = msg.symbols !== false ? "true" : "false";
-        sendResponse(await bridgeRequest(`/v1/generate?length=${{len}}&symbols=${{symbols}}`, "GET"));
-        return;
-      }}
-      sendResponse({{ ok: false, error: "unknown_message" }});
-    }} catch (_err) {{
-      sendResponse({{ ok: false, error: "bridge_unreachable" }});
-    }}
-  }})();
-
-  return true;
-}});
-"#
+        "globalThis.__MIMIC_VAULT_CFG = {{ baseUrl: {base_lit}, token: {token_lit}, profileId: {profile_lit} }};\n{VAULT_BG_JS}"
     );
 
     VaultExtensionAssets {
+        background_store_js: VAULT_BG_STORE_JS,
         background_js,
+        dom_js: VAULT_DOM_JS,
+        ui_styles_js: VAULT_UI_STYLES_JS,
         ui_js: VAULT_UI_JS,
+        save_bar_js: VAULT_SAVE_BAR_JS,
         autofill_js: VAULT_AUTOFILL_JS,
+        popup_html: VAULT_POPUP_HTML,
+        popup_css: VAULT_POPUP_CSS,
+        popup_js: VAULT_POPUP_JS,
     }
 }

@@ -1,16 +1,38 @@
 use crate::error::LaunchError;
+use crate::process_util::is_pid_alive;
 use crate::runtime::{ManagedBinary, RuntimeManager};
 use crate::session::{
     RunningSession, reap_exited_locked, spawn_profile_session, stop_external_session_async,
     stop_external_session_sync, stop_session_async, stop_session_sync,
 };
 use crate::session_registry::{SessionRecord, SessionRegistry, acquire_launch_lock};
-use mimic_core::{Profile, ProfileId, ProfilePaths, validate_profile};
+use mimic_core::{AppDirs, Profile, ProfileId, ProfilePaths, validate_profile};
+use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 pub use crate::session::{LaunchOptions, SessionInfo, VaultBridgeEndpoint};
+
+#[derive(Deserialize)]
+struct LiveBridgeDescriptor {
+    base_url: String,
+    token: String,
+    pid: u32,
+}
+
+fn discover_live_vault_bridge(data_root: &Path) -> Option<VaultBridgeEndpoint> {
+    let path = AppDirs::vault_dir(data_root).join("bridge.json");
+    let raw = std::fs::read_to_string(path).ok()?;
+    let desc: LiveBridgeDescriptor = serde_json::from_str(&raw).ok()?;
+    if !desc.base_url.starts_with("http://127.0.0.1:") || desc.token.trim().is_empty() {
+        return None;
+    }
+    if !is_pid_alive(desc.pid) {
+        return None;
+    }
+    Some(VaultBridgeEndpoint { base_url: desc.base_url, token: desc.token })
+}
 
 pub struct LaunchManager {
     runtime: RuntimeManager,
@@ -19,26 +41,15 @@ pub struct LaunchManager {
 }
 
 impl LaunchManager {
-    pub fn new(data_root: PathBuf) -> Self {
-        Self::with_runtime(RuntimeManager::new(data_root))
-    }
+    pub fn new(data_root: PathBuf) -> Self { Self::with_runtime(RuntimeManager::new(data_root)) }
 
     pub fn with_runtime(runtime: RuntimeManager) -> Self {
         let registry = SessionRegistry::new(runtime.data_root().to_path_buf());
-        Self {
-            runtime,
-            registry,
-            sessions: Mutex::new(HashMap::new()),
-        }
+        Self { runtime, registry, sessions: Mutex::new(HashMap::new()) }
     }
 
-    pub fn runtime(&self) -> &RuntimeManager {
-        &self.runtime
-    }
-
-    pub fn registry(&self) -> &SessionRegistry {
-        &self.registry
-    }
+    pub fn runtime(&self) -> &RuntimeManager { &self.runtime }
+    pub fn registry(&self) -> &SessionRegistry { &self.registry }
 
     pub async fn launch_profile(
         &self,
@@ -46,8 +57,7 @@ impl LaunchManager {
         paths: &ProfilePaths,
         start_url: Option<&str>,
     ) -> Result<SessionInfo, LaunchError> {
-        self.launch_profile_with_options(profile, paths, start_url, LaunchOptions::default())
-            .await
+        self.launch_profile_with_options(profile, paths, start_url, LaunchOptions::default()).await
     }
 
     pub async fn launch_profile_with_options(
@@ -57,8 +67,7 @@ impl LaunchManager {
         start_url: Option<&str>,
         options: LaunchOptions,
     ) -> Result<SessionInfo, LaunchError> {
-        self.launch_or_attach_inner(profile, paths, start_url, None, options, false)
-            .await
+        self.launch_or_attach_inner(profile, paths, start_url, None, options, false).await
     }
 
     pub async fn launch_profile_auto_install(
@@ -68,8 +77,7 @@ impl LaunchManager {
         start_url: Option<&str>,
     ) -> Result<SessionInfo, LaunchError> {
         let binary = self.runtime.ensure_installed().await?;
-        self.launch_profile_with_binary(profile, paths, start_url, &binary)
-            .await
+        self.launch_profile_with_binary(profile, paths, start_url, &binary).await
     }
 
     pub async fn launch_profile_with_binary(
@@ -79,14 +87,7 @@ impl LaunchManager {
         start_url: Option<&str>,
         binary: &ManagedBinary,
     ) -> Result<SessionInfo, LaunchError> {
-        self.launch_profile_with_binary_options(
-            profile,
-            paths,
-            start_url,
-            binary,
-            LaunchOptions::default(),
-        )
-        .await
+        self.launch_profile_with_binary_options(profile, paths, start_url, binary, LaunchOptions::default()).await
     }
 
     pub async fn launch_profile_with_binary_options(
@@ -97,8 +98,7 @@ impl LaunchManager {
         binary: &ManagedBinary,
         options: LaunchOptions,
     ) -> Result<SessionInfo, LaunchError> {
-        self.launch_or_attach_inner(profile, paths, start_url, Some(binary), options, false)
-            .await
+        self.launch_or_attach_inner(profile, paths, start_url, Some(binary), options, false).await
     }
 
     pub async fn attach_or_launch_profile(
@@ -108,8 +108,7 @@ impl LaunchManager {
         start_url: Option<&str>,
         options: LaunchOptions,
     ) -> Result<SessionInfo, LaunchError> {
-        self.launch_or_attach_inner(profile, paths, start_url, None, options, true)
-            .await
+        self.launch_or_attach_inner(profile, paths, start_url, None, options, true).await
     }
 
     pub async fn attach_or_launch_profile_with_binary_options(
@@ -120,8 +119,7 @@ impl LaunchManager {
         binary: &ManagedBinary,
         options: LaunchOptions,
     ) -> Result<SessionInfo, LaunchError> {
-        self.launch_or_attach_inner(profile, paths, start_url, Some(binary), options, true)
-            .await
+        self.launch_or_attach_inner(profile, paths, start_url, Some(binary), options, true).await
     }
 
     async fn launch_or_attach_inner(
@@ -130,7 +128,7 @@ impl LaunchManager {
         paths: &ProfilePaths,
         start_url: Option<&str>,
         binary_override: Option<&ManagedBinary>,
-        options: LaunchOptions,
+        mut options: LaunchOptions,
         attach_if_running: bool,
     ) -> Result<SessionInfo, LaunchError> {
         validate_profile(profile)?;
@@ -143,6 +141,10 @@ impl LaunchManager {
                 return Ok(existing);
             }
             return Err(LaunchError::ProfileAlreadyRunning(profile.id.to_string()));
+        }
+
+        if options.vault_bridge.is_none() {
+            options.vault_bridge = discover_live_vault_bridge(self.runtime.data_root());
         }
 
         let resolved_binary;
@@ -197,12 +199,7 @@ impl LaunchManager {
         let Some(record) = self.registry.get_live(id) else {
             return Ok(false);
         };
-        stop_external_session_async(
-            self.runtime.data_root().to_path_buf(),
-            record,
-            self.registry.clone(),
-        )
-        .await;
+        stop_external_session_async(self.runtime.data_root().to_path_buf(), record, self.registry.clone()).await;
         Ok(true)
     }
 
@@ -277,15 +274,11 @@ impl LaunchManager {
                 return Some(session.info.clone());
             }
         }
-        self.registry
-            .get_live(id)
-            .map(|record| record.to_info(false))
+        self.registry.get_live(id).map(|record| record.to_info(false))
     }
 
     fn lock_sessions(&self) -> std::sync::MutexGuard<'_, HashMap<ProfileId, RunningSession>> {
-        self.sessions
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.sessions.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
 
