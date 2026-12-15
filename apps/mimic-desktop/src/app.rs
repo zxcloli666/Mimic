@@ -22,6 +22,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         .enable_all()
         .build()?;
 
+    if let Err(err) = runtime.block_on(controller.start_vault_bridge()) {
+        tracing::warn!(error = %err, "failed to start local vault bridge server");
+    }
+
     let event_loop = EventLoopBuilder::<UiEvent>::with_user_event().build();
     crate::icon::set_macos_dock_icon();
     crate::macos_menu::install_macos_menu();
@@ -64,10 +68,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 ..
             } => {
                 controller.launch_manager().stop_all();
+                controller.shutdown_vault_bridge();
                 *control_flow = ControlFlow::Exit;
             }
             Event::LoopDestroyed => {
                 controller.launch_manager().stop_all();
+                controller.shutdown_vault_bridge();
             }
             _ => {}
         }

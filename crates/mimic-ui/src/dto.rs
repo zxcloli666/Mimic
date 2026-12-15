@@ -4,6 +4,7 @@ use mimic_core::{
 };
 use mimic_launcher::RuntimeStatus;
 use mimic_proxy::ProxyCheckResult;
+use mimic_vault::VaultStatus;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,6 +106,17 @@ pub struct ImportProxiesResult {
     pub imported: Vec<ProxyPreset>,
     pub errors: Vec<ProxyParseError>,
     pub skipped_empty: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeneratedPasswordInfo {
+    pub password: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VaultImportResult {
+    pub imported: usize,
+    pub status: VaultStatus,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

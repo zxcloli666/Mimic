@@ -42,6 +42,9 @@ const EXPECTED_TOOLS: &[&str] = &[
     "browser_navigate", "browser_history", "browser_snapshot", "browser_click", "browser_hover",
     "browser_type", "browser_select", "browser_press_key", "browser_scroll", "browser_wait_for",
     "browser_eval", "browser_screenshot", "browser_cookies_get", "browser_cookies_set",
+    "browser_upload_file", "browser_handle_dialog",
+    "vault_status", "vault_unlock", "vault_lock", "vault_list_entries", "vault_save_entry",
+    "vault_generate_password",
 ];
 
 async fn spawn_test_page_server() -> String {

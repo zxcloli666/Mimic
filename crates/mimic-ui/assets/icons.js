@@ -38,6 +38,10 @@
     download: (s) => svg('<path d="M12 4v12"/><path d="M7 11l5 5 5-5"/><path d="M4 20h16"/>', s || 15),
     globe: (s) => svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a13 13 0 0 1 0 18"/><path d="M12 3a13 13 0 0 0 0 18"/>', s || 15),
     lock: (s) => svg('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', s || 13),
+    unlock: (s) => svg('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.6-1.7"/>', s || 13),
+    key: (s) => svg('<circle cx="8.5" cy="15.5" r="4.5"/><path d="M12 12l8-8"/><path d="M16 8l2 2"/><path d="M18.5 5.5l2 2"/>', s || 15),
+    eye: (s) => svg('<path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', s || 14),
+    eyeOff: (s) => svg('<path d="M3 3l18 18"/><path d="M10.6 10.6a2.5 2.5 0 0 0 3.5 3.5"/><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5.5c6.2 0 10 6.5 10 6.5a17 17 0 0 1-3.3 4.1"/><path d="M6.3 6.8A16.8 16.8 0 0 0 2 12s3.8 6.5 10 6.5a10.4 10.4 0 0 0 3.2-.5"/>', s || 14),
 
     Chrome: (s) => svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.4"/><path d="M12 8.6h8.2"/><path d="M9.1 13.7L5 6.6"/><path d="M14.9 13.7L10.8 20.8"/>', s || 15),
     Safari: (s) => svg('<circle cx="12" cy="12" r="9"/><polygon points="15.8 8.2 13.6 13.6 8.2 15.8 10.4 10.4 15.8 8.2"/>', s || 15),

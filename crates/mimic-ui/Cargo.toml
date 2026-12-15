@@ -10,6 +10,7 @@ mimic-store = { path = "../mimic-store" }
 mimic-fingerprint = { path = "../mimic-fingerprint" }
 mimic-proxy = { path = "../mimic-proxy" }
 mimic-launcher = { path = "../mimic-launcher" }
+mimic-vault = { path = "../mimic-vault" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

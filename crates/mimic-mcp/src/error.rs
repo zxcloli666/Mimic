@@ -1,6 +1,7 @@
 use mimic_core::CoreError;
 use mimic_launcher::LaunchError;
 use mimic_store::StoreError;
+use mimic_vault::VaultError;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -37,6 +38,9 @@ pub enum McpError {
 
     #[error(transparent)]
     Launch(#[from] LaunchError),
+
+    #[error(transparent)]
+    Vault(#[from] VaultError),
 
     #[error(transparent)]
     Json(#[from] serde_json::Error),

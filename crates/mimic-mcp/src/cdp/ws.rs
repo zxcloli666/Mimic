@@ -78,6 +78,17 @@ impl WsClient {
         Ok(())
     }
 
+    pub async fn wait_readable(&mut self) -> Result<(), McpError> {
+        if !self.stream.buffer().is_empty() {
+            return Ok(());
+        }
+        self.stream
+            .get_ref()
+            .readable()
+            .await
+            .map_err(|e| McpError::WebSocket(format!("wait readable: {e}")))
+    }
+
     pub async fn recv_text(&mut self) -> Result<Option<String>, McpError> {
         let mut message = Vec::new();
         let mut collecting = false;

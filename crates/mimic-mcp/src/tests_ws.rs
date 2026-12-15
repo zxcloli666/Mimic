@@ -232,3 +232,55 @@ async fn cdp_http_returns_immediately_on_keep_alive_content_length_and_chunked()
 
     server_task.await.expect("server join");
 }
+
+#[tokio::test]
+async fn dialog_session_reuses_page_enabled_ws_and_drains_events() {
+    use crate::cdp::dialog::DialogSession;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+
+    let server_task = tokio::spawn(async move {
+        let (sock, _) = listener.accept().await.expect("accept");
+        let mut stream = BufReader::new(sock);
+        server_handshake(&mut stream).await;
+
+        let (_, req1_bytes) = server_read_masked_frame(&mut stream).await;
+        let req1: serde_json::Value = serde_json::from_slice(&req1_bytes).expect("page.enable");
+        assert_eq!(req1["method"], "Page.enable");
+        let rep1 = json!({ "id": req1["id"], "result": {} }).to_string();
+        server_write_frame(&mut stream, true, 0x1, rep1.as_bytes()).await;
+
+        let evt = json!({
+            "method": "Page.javascriptDialogOpening",
+            "params": { "message": "Enter name", "type": "prompt" }
+        })
+        .to_string();
+        server_write_frame(&mut stream, true, 0x1, evt.as_bytes()).await;
+
+        let (_, req2_bytes) = server_read_masked_frame(&mut stream).await;
+        let req2: serde_json::Value = serde_json::from_slice(&req2_bytes).expect("handle dialog");
+        assert_eq!(req2["method"], "Page.handleJavaScriptDialog");
+        assert_eq!(req2["params"]["accept"], true);
+        assert_eq!(req2["params"]["promptText"], "FROM_KEEP");
+        let rep2 = json!({ "id": req2["id"], "result": {} }).to_string();
+        server_write_frame(&mut stream, true, 0x1, rep2.as_bytes()).await;
+    });
+
+    let ws_url = format!("ws://127.0.0.1:{port}/devtools/page/dialog-test");
+    let session = DialogSession::connect("t-1".to_string(), ws_url)
+        .await
+        .expect("dialog session connect");
+
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    let res = session
+        .sender()
+        .handle(true, Some("FROM_KEEP"))
+        .await
+        .expect("handle dialog");
+    assert_eq!(res["handled"], true);
+    assert_eq!(res["prompt_text"], "FROM_KEEP");
+
+    drop(session);
+    server_task.await.expect("server join");
+}

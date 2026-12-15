@@ -243,3 +243,27 @@ pub fn sha1_digest(data: &[u8]) -> [u8; 20] {
     }
     out
 }
+
+pub async fn fetch_targets(port: u16) -> Result<Vec<CdpTarget>, McpError> {
+    let (status, body) = cdp_http_request(port, "GET", "/json/list").await?;
+    if !(200..300).contains(&status) {
+        return Err(McpError::Cdp(format!(
+            "CDP /json/list returned HTTP {status}"
+        )));
+    }
+    serde_json::from_str(&body)
+        .map_err(|e| McpError::Cdp(format!("parse /json/list: {e}")))
+}
+
+pub fn encode_query_component(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for b in raw.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~' | b':' | b'/' | b'?')
+        {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}

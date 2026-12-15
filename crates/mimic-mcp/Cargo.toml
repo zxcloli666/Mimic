@@ -15,6 +15,7 @@ mimic-core = { path = "../mimic-core" }
 mimic-launcher = { path = "../mimic-launcher" }
 mimic-proxy = { path = "../mimic-proxy" }
 mimic-store = { path = "../mimic-store" }
+mimic-vault = { path = "../mimic-vault" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

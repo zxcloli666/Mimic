@@ -1,6 +1,7 @@
 use crate::FingerprintError;
 use crate::chromium_newtab::generate_newtab_assets;
 use crate::chromium_rules::generate_dnr_rules_json;
+use crate::chromium_vault::generate_vault_extension_assets;
 use crate::js_generator::generate_fingerprint_script;
 use mimic_core::{FingerprintSpec, ProfilePaths};
 use serde::Serialize;
@@ -14,9 +15,16 @@ struct ChromiumManifest {
     version: &'static str,
     permissions: Vec<&'static str>,
     host_permissions: Vec<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    background: Option<ChromiumBackground>,
     declarative_net_request: DeclarativeNetRequest,
     chrome_url_overrides: ChromeUrlOverrides,
     content_scripts: Vec<ChromiumContentScript>,
+}
+
+#[derive(Serialize)]
+struct ChromiumBackground {
+    service_worker: &'static str,
 }
 
 #[derive(Serialize)]
@@ -51,7 +59,45 @@ pub fn write_chromium_bundle(
     paths: &ProfilePaths,
     spec: &FingerprintSpec,
 ) -> Result<PathBuf, FingerprintError> {
+    write_chromium_bundle_with_vault(paths, spec, "", None)
+}
+
+pub fn write_chromium_bundle_with_vault(
+    paths: &ProfilePaths,
+    spec: &FingerprintSpec,
+    profile_id: &str,
+    vault: Option<(&str, &str)>,
+) -> Result<PathBuf, FingerprintError> {
     fs::create_dir_all(&paths.extension_dir)?;
+
+    let vault_cfg = vault.filter(|(url, tok)| !url.trim().is_empty() && !tok.trim().is_empty());
+
+    let mut content_scripts = vec![ChromiumContentScript {
+        matches: vec!["<all_urls>"],
+        js: vec!["fingerprint.js"],
+        run_at: "document_start",
+        all_frames: true,
+        match_about_blank: true,
+        match_origin_as_fallback: true,
+        world: "MAIN",
+    }];
+
+    let background = if vault_cfg.is_some() {
+        content_scripts.push(ChromiumContentScript {
+            matches: vec!["<all_urls>"],
+            js: vec!["vault_ui.js", "vault_autofill.js"],
+            run_at: "document_idle",
+            all_frames: true,
+            match_about_blank: false,
+            match_origin_as_fallback: false,
+            world: "ISOLATED",
+        });
+        Some(ChromiumBackground {
+            service_worker: "vault_bg.js",
+        })
+    } else {
+        None
+    };
 
     let manifest = ChromiumManifest {
         manifest_version: 3,
@@ -62,6 +108,7 @@ pub fn write_chromium_bundle(
             "declarativeNetRequestWithHostAccess",
         ],
         host_permissions: vec!["<all_urls>"],
+        background,
         declarative_net_request: DeclarativeNetRequest {
             rule_resources: vec![RuleResource {
                 id: "mimic_headers",
@@ -72,15 +119,7 @@ pub fn write_chromium_bundle(
         chrome_url_overrides: ChromeUrlOverrides {
             newtab: "newtab.html",
         },
-        content_scripts: vec![ChromiumContentScript {
-            matches: vec!["<all_urls>"],
-            js: vec!["fingerprint.js"],
-            run_at: "document_start",
-            all_frames: true,
-            match_about_blank: true,
-            match_origin_as_fallback: true,
-            world: "MAIN",
-        }],
+        content_scripts,
     };
 
     let manifest_json = serde_json::to_string_pretty(&manifest)?;
@@ -96,6 +135,17 @@ pub fn write_chromium_bundle(
     fs::write(paths.extension_dir.join("newtab.html"), newtab.html)?;
     fs::write(paths.extension_dir.join("newtab.css"), newtab.css)?;
     fs::write(paths.extension_dir.join("newtab.js"), newtab.js)?;
+
+    if let Some((bridge_url, token)) = vault_cfg {
+        let vault_assets = generate_vault_extension_assets(profile_id, bridge_url, token);
+        fs::write(paths.extension_dir.join("vault_bg.js"), vault_assets.background_js)?;
+        fs::write(paths.extension_dir.join("vault_ui.js"), vault_assets.ui_js)?;
+        fs::write(paths.extension_dir.join("vault_autofill.js"), vault_assets.autofill_js)?;
+    } else {
+        for stale in ["vault_bg.js", "vault_ui.js", "vault_autofill.js"] {
+            let _ = fs::remove_file(paths.extension_dir.join(stale));
+        }
+    }
 
     Ok(paths.extension_dir.clone())
 }

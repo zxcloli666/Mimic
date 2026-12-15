@@ -7,7 +7,7 @@ use mimic_core::{
     TargetBrowser, TargetOs, format_proxy_label, normalize_profile, parse_proxy_list,
     validate_profile, validate_proxy_config,
 };
-use mimic_launcher::{ManagedBinary, SessionInfo};
+use mimic_launcher::{LaunchOptions, ManagedBinary, SessionInfo};
 use std::collections::HashSet;
 use uuid::Uuid;
 
@@ -146,9 +146,13 @@ impl UiController {
     ) -> Result<SessionInfo, UiError> {
         let profile = self.get_profile(id)?;
         let paths = ProfilePaths::for_profile(&self.data_root, id)?;
+        let options = LaunchOptions {
+            enable_cdp: true,
+            vault_bridge: self.vault_bridge_endpoint().await,
+        };
         let session = self
             .launch_manager
-            .launch_profile(&profile, &paths, start_url)
+            .attach_or_launch_profile(&profile, &paths, start_url, options)
             .await?;
         self.store.mark_launched(id, session.started_at)?;
         Ok(session)
@@ -162,9 +166,15 @@ impl UiController {
     ) -> Result<SessionInfo, UiError> {
         let profile = self.get_profile(id)?;
         let paths = ProfilePaths::for_profile(&self.data_root, id)?;
+        let options = LaunchOptions {
+            enable_cdp: true,
+            vault_bridge: self.vault_bridge_endpoint().await,
+        };
         let session = self
             .launch_manager
-            .launch_profile_with_binary(&profile, &paths, start_url, binary)
+            .attach_or_launch_profile_with_binary_options(
+                &profile, &paths, start_url, binary, options,
+            )
             .await?;
         self.store.mark_launched(id, session.started_at)?;
         Ok(session)

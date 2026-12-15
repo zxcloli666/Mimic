@@ -1546,6 +1546,7 @@ dependencies = [
  "mimic-launcher",
  "mimic-proxy",
  "mimic-store",
+ "mimic-vault",
  "serde",
  "serde_json",
  "tempfile",
@@ -1602,6 +1603,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "bytes",
+ "chrono",
  "http",
  "http-body-util",
  "hyper",
@@ -1612,6 +1614,7 @@ dependencies = [
  "mimic-proxy",
  "mimic-store",
  "mimic-ui",
+ "mimic-vault",
  "rcgen",
  "rustls",
  "rustls-pki-types",
@@ -1631,11 +1634,35 @@ dependencies = [
  "mimic-launcher",
  "mimic-proxy",
  "mimic-store",
+ "mimic-vault",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "mimic-vault"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bytes",
+ "chrono",
+ "flate2",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "ring",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
  "uuid",
 ]
 

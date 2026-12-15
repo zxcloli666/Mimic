@@ -40,8 +40,9 @@ pub async fn snapshot(
     let profile_id = req_str(args, "profile_id")?;
     let port = resolve_cdp_port(ctx, profile_id)?;
     let max_chars = opt_u64(args, "max_chars").map(|v| v as usize);
+    let max_elements = opt_u64(args, "max_elements").map(|v| v as usize);
     let (_, mut conn) = ctx.cdp.connect_active(profile_id, port).await?;
-    let res = actions::snapshot(&mut conn, max_chars).await;
+    let res = actions::snapshot(&mut conn, max_chars, max_elements).await;
     conn.close().await;
     Ok(ToolCallResult::json_ok(&res?))
 }
@@ -129,9 +130,21 @@ pub async fn press_key(
 ) -> Result<ToolCallResult, McpError> {
     let profile_id = req_str(args, "profile_id")?;
     let key = req_str(args, "key")?;
+    let modifiers: Vec<String> = match args.get("modifiers") {
+        Some(Value::Array(arr)) => arr
+            .iter()
+            .map(|v| {
+                v.as_str()
+                    .map(str::to_string)
+                    .ok_or_else(|| McpError::InvalidArgs("'modifiers' must be an array of strings".into()))
+            })
+            .collect::<Result<Vec<_>, _>>()?,
+        Some(Value::Null) | None => Vec::new(),
+        Some(_) => return Err(McpError::InvalidArgs("'modifiers' must be an array of strings".into())),
+    };
     let port = resolve_cdp_port(ctx, profile_id)?;
     let (_, mut conn) = ctx.cdp.connect_active(profile_id, port).await?;
-    let res = input::press_key(&mut conn, key).await;
+    let res = input::press_key(&mut conn, key, &modifiers).await;
     conn.close().await;
     Ok(ToolCallResult::json_ok(&res?))
 }

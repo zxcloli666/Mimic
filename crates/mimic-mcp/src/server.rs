@@ -4,9 +4,12 @@ use crate::protocol::{
     ERR_INVALID_PARAMS, ERR_INVALID_REQUEST, ERR_METHOD_NOT_FOUND, ERR_PARSE, JsonRpcRequest,
     JsonRpcResponse, ToolCallResult, initialize_result,
 };
+use crate::signals::{install_signal_handlers, wait_for_shutdown_signal};
 use crate::tools::{all_tool_definitions, dispatch_tool};
+use mimic_core::AppDirs;
 use mimic_launcher::LaunchManager;
 use mimic_store::ProfileStore;
+use mimic_vault::VaultManager;
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
@@ -16,6 +19,7 @@ use tokio::sync::mpsc;
 pub struct McpContext {
     pub store: ProfileStore,
     pub launch_manager: LaunchManager,
+    pub vault: VaultManager,
     pub data_root: PathBuf,
     pub cdp: CdpManager,
 }
@@ -25,9 +29,11 @@ impl McpContext {
         let db_path = data_root.join("mimic.db");
         let store = ProfileStore::open(&db_path)?;
         let launch_manager = LaunchManager::new(data_root.clone());
+        let vault = VaultManager::new(AppDirs::default_vault_path(&data_root));
         Ok(Self {
             store,
             launch_manager,
+            vault,
             data_root,
             cdp: CdpManager::new(),
         })
@@ -38,9 +44,11 @@ impl McpContext {
         launch_manager: LaunchManager,
         data_root: PathBuf,
     ) -> Self {
+        let vault = VaultManager::new(AppDirs::default_vault_path(&data_root));
         Self {
             store,
             launch_manager,
+            vault,
             data_root,
             cdp: CdpManager::new(),
         }
@@ -181,6 +189,7 @@ impl McpServer {
     }
 
     pub async fn serve_stdio(&self) -> Result<(), McpError> {
+        install_signal_handlers();
         let (tx, mut rx) = mpsc::channel::<Result<String, std::io::Error>>(64);
         std::thread::spawn(move || {
             let stdin = std::io::stdin();
@@ -203,7 +212,15 @@ impl McpServer {
         });
 
         let stdout = std::io::stdout();
-        while let Some(item) = rx.recv().await {
+        loop {
+            let item = tokio::select! {
+                biased;
+                _ = wait_for_shutdown_signal() => break,
+                msg = rx.recv() => match msg {
+                    Some(v) => v,
+                    None => break,
+                },
+            };
             let line = item?;
             if let Some(reply) = self.handle_line(&line).await {
                 let mut out = stdout.lock();

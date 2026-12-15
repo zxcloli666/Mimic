@@ -10,6 +10,7 @@ fn ui_assets_have_clean_russian_copy_modern_layout_and_no_ai_artifacts() {
         "Профили",
         "Запущенные",
         "Прокси",
+        "Пароли",
         "Папки",
         "Теги",
         "Быстрый профиль",
@@ -43,6 +44,7 @@ fn ui_assets_have_clean_russian_copy_modern_layout_and_no_ai_artifacts() {
         "/*__SIDEBAR_JS__*/",
         "/*__PROFILES_VIEW_JS__*/",
         "/*__PROXIES_VIEW_JS__*/",
+        "/*__VAULT_VIEW_JS__*/",
         "/*__EDITOR_MODAL_JS__*/",
         "/*__APP_JS__*/",
     ] {

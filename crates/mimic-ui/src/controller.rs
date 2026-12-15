@@ -1,24 +1,31 @@
 use crate::dto::{ProxyCheckInfo, ProxyParseInfo, RuntimeStatusInfo};
 use crate::error::UiError;
 use crate::protocol::{UiPayload, UiRequest, UiRequestEnvelope, UiResponse};
-use mimic_core::{FingerprintSpec, ProxyProtocol, parse_proxy_str, preset_catalog};
+use mimic_core::{AppDirs, FingerprintSpec, ProxyProtocol, parse_proxy_str, preset_catalog};
 use mimic_launcher::LaunchManager;
 use mimic_proxy::check_proxy;
 use mimic_store::ProfileStore;
+use mimic_vault::{VaultBridgeServer, VaultManager};
 use std::path::{Path, PathBuf};
+use tokio::sync::Mutex;
 use uuid::Uuid;
 
 pub struct UiController {
     pub(crate) store: ProfileStore,
     pub(crate) launch_manager: LaunchManager,
+    pub(crate) vault: VaultManager,
+    pub(crate) vault_bridge: Mutex<Option<VaultBridgeServer>>,
     pub(crate) data_root: PathBuf,
 }
 
 impl UiController {
     pub fn new(store: ProfileStore, launch_manager: LaunchManager, data_root: PathBuf) -> Self {
+        let vault = VaultManager::new(AppDirs::default_vault_path(&data_root));
         Self {
             store,
             launch_manager,
+            vault,
+            vault_bridge: Mutex::new(None),
             data_root,
         }
     }
@@ -29,6 +36,10 @@ impl UiController {
 
     pub fn launch_manager(&self) -> &LaunchManager {
         &self.launch_manager
+    }
+
+    pub fn vault(&self) -> &VaultManager {
+        &self.vault
     }
 
     pub fn data_root(&self) -> &Path {
@@ -122,6 +133,47 @@ impl UiController {
             UiRequest::DeleteProxyPreset { id } => {
                 Ok(UiPayload::Bool(self.store.delete_proxy_preset(&id)?))
             }
+            UiRequest::VaultStatus => Ok(UiPayload::VaultStatus(self.vault_status())),
+            UiRequest::VaultCreate { master_password } => {
+                Ok(UiPayload::VaultStatus(self.vault_create(&master_password)?))
+            }
+            UiRequest::VaultUnlock { master_password } => {
+                Ok(UiPayload::VaultStatus(self.vault_unlock(&master_password)?))
+            }
+            UiRequest::VaultLock => Ok(UiPayload::VaultStatus(self.vault_lock())),
+            UiRequest::VaultList { query, profile_id } => Ok(UiPayload::VaultEntries(
+                self.vault_list(query.as_deref(), profile_id.as_deref())?,
+            )),
+            UiRequest::VaultSave {
+                id,
+                title,
+                url,
+                username,
+                password,
+                notes,
+                profile_id,
+            } => Ok(UiPayload::VaultEntry(self.vault_save(
+                id, title, url, username, password, notes, profile_id,
+            )?)),
+            UiRequest::VaultDelete { id } => Ok(UiPayload::Bool(self.vault_delete(&id)?)),
+            UiRequest::VaultGeneratePassword {
+                length,
+                include_symbols,
+            } => Ok(UiPayload::GeneratedPassword(
+                self.vault_generate_password(length, include_symbols),
+            )),
+            UiRequest::VaultImportKdbx {
+                source_path,
+                source_password,
+                master_password,
+            } => Ok(UiPayload::VaultImport(self.vault_import_kdbx(
+                &source_path,
+                &source_password,
+                master_password.as_deref(),
+            )?)),
+            UiRequest::VaultExportKdbx { dest_path } => {
+                Ok(UiPayload::Bool(self.vault_export_kdbx(&dest_path)?))
+            }
         }
     }
 
@@ -158,7 +210,16 @@ fn normalize_optional_payload(value: &mut serde_json::Value) {
     }
     let needs_empty_object = matches!(
         obj.get("type").and_then(serde_json::Value::as_str),
-        Some("list_profiles" | "ListProfiles" | "quick_create_profile" | "QuickCreateProfile")
+        Some(
+            "list_profiles"
+                | "ListProfiles"
+                | "quick_create_profile"
+                | "QuickCreateProfile"
+                | "vault_list"
+                | "VaultList"
+                | "vault_generate_password"
+                | "VaultGeneratePassword"
+        )
     );
     if needs_empty_object {
         obj.insert(

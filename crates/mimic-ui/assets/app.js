@@ -5,12 +5,14 @@
 
   let searchTimer = null;
   let runtimeTimer = null;
+  let syncTimer = null;
 
   function hydrateIcons() {
     el("brand-logo").innerHTML = iconHtml("logo", 18);
     el("ico-nav-profiles").innerHTML = iconHtml("profiles", 15);
     el("ico-nav-running").innerHTML = iconHtml("running", 15);
     el("ico-nav-proxies").innerHTML = iconHtml("proxy", 15);
+    el("ico-nav-vault").innerHTML = iconHtml("key", 15);
     el("ico-search").innerHTML = iconHtml("search", 14);
     el("ico-empty-profiles").innerHTML = iconHtml("profiles", 20);
     el("ico-empty-proxies").innerHTML = iconHtml("proxy", 20);
@@ -27,12 +29,15 @@
     state.onlyRunning = Boolean(onlyRunning);
     el("view-profiles").classList.toggle("hidden", view !== "profiles");
     el("view-proxies").classList.toggle("hidden", view !== "proxies");
+    el("view-vault").classList.toggle("hidden", view !== "vault");
     window.MimicSidebar.render();
     if (view === "profiles") {
       state.page = 1;
       loadProfiles();
-    } else {
+    } else if (view === "proxies") {
       loadProxies();
+    } else {
+      loadVaultView();
     }
   }
 
@@ -79,22 +84,19 @@
     }
   }
 
+  function applyProfilesResponse(res) {
+    state.profiles = res.profiles || [];
+    state.totalMatched = res.total_matched || 0;
+    state.totalAll = res.total_all || 0;
+    state.runningIds = res.running_ids || [];
+    state.folders = res.folders || [];
+    state.tags = res.tags || [];
+  }
+
   async function loadProfiles() {
     try {
-      const filter = Object.assign({}, state.filter, {
-        limit: state.pageSize,
-        offset: (state.page - 1) * state.pageSize,
-      });
-      const res = await invoke("list_profiles", {
-        filter,
-        only_running: state.onlyRunning,
-      });
-      state.profiles = res.profiles || [];
-      state.totalMatched = res.total_matched || 0;
-      state.totalAll = res.total_all || 0;
-      state.runningIds = res.running_ids || [];
-      state.folders = res.folders || [];
-      state.tags = res.tags || [];
+      const filter = Object.assign({}, state.filter, { limit: state.pageSize, offset: (state.page - 1) * state.pageSize });
+      applyProfilesResponse(await invoke("list_profiles", { filter, only_running: state.onlyRunning }));
       window.MimicSidebar.render();
       window.MimicProfilesView.render();
     } catch (err) {
@@ -110,6 +112,36 @@
     } catch (err) {
       showToast(err.message, "error");
     }
+  }
+
+  async function loadVaultStatus() {
+    try {
+      const vs = await invoke("vault_status");
+      if (vs) { state.vaultStatus = vs; window.MimicSidebar.render(); }
+    } catch {}
+  }
+
+  async function loadVaultView() {
+    try {
+      const res = await invoke("list_profiles", { filter: { limit: 500, offset: 0 }, only_running: false });
+      state.vaultProfiles = res.profiles || [];
+    } catch {}
+    try { await window.MimicVaultView.refresh(); } catch (err) { showToast(err.message, "error"); }
+  }
+
+  async function syncExternalState() {
+    if (document.hidden) return;
+    try {
+      const filter = Object.assign({}, state.filter, { limit: state.pageSize, offset: (state.page - 1) * state.pageSize });
+      const res = await invoke("list_profiles", { filter, only_running: state.onlyRunning });
+      const prevRun = state.runningIds.slice().sort().join(",");
+      const nextRun = (res.running_ids || []).slice().sort().join(",");
+      if (prevRun !== nextRun || (res.total_all || 0) !== state.totalAll) {
+        applyProfilesResponse(res);
+        window.MimicSidebar.render();
+        if (state.view === "profiles") window.MimicProfilesView.render();
+      }
+    } catch {}
   }
 
   async function handleQuickCreate() {
@@ -182,6 +214,7 @@
     el("nav-profiles").addEventListener("click", () => switchView("profiles", false));
     el("nav-running").addEventListener("click", () => switchView("profiles", true));
     el("nav-proxies").addEventListener("click", () => switchView("proxies", false));
+    el("nav-vault").addEventListener("click", () => switchView("vault", false));
     el("btn-theme-toggle").addEventListener("click", toggleTheme);
 
     el("btn-clear-folder").addEventListener("click", () => { state.filter.folder = null; state.page = 1; loadProfiles(); });
@@ -216,11 +249,14 @@
       if (ev.key === "Escape") {
         window.MimicEditorModal.close();
         window.MimicProxiesView.closeImportModal();
+        window.MimicVaultView.closeModal();
       } else if (ev.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) {
         ev.preventDefault();
         if (state.view === "profiles") el("search-input").focus();
+        else if (state.view === "vault" && el("vault-search")) el("vault-search").focus();
       }
     });
+    window.addEventListener("focus", syncExternalState);
   }
 
   async function boot() {
@@ -239,10 +275,12 @@
       onFilterTag: (tag) => { state.filter.tag = state.filter.tag === tag ? null : tag; state.page = 1; loadProfiles(); },
     });
     window.MimicProxiesView.init({ onChanged: loadProxies });
+    window.MimicVaultView.init({ onStatusChanged: () => window.MimicSidebar.render() });
     window.MimicEditorModal.init({ onSaved: loadProfiles, onProxiesChanged: loadProxies });
     bindControls();
 
-    await Promise.all([loadCatalogs(), loadProxies(), loadRuntimeStatus(), loadProfiles()]);
+    await Promise.all([loadCatalogs(), loadProxies(), loadRuntimeStatus(), loadProfiles(), loadVaultStatus()]);
+    if (!syncTimer) syncTimer = setInterval(syncExternalState, 3000);
   }
 
   document.addEventListener("DOMContentLoaded", boot);

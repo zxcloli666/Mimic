@@ -1,12 +1,15 @@
 use crate::error::McpError;
 use crate::protocol::ToolCallResult;
 use crate::server::McpContext;
+use crate::tools::profile_fp::{
+    apply_fingerprint_overrides, default_target_os, parse_browser, parse_os, parse_tags,
+};
 use crate::tools::proxies::{parse_default_protocol, parse_proxy_value};
 use crate::tools::{opt_bool, opt_str, opt_u64, req_str};
 use chrono::Utc;
 use mimic_core::{
     FingerprintSpec, Profile, ProfileFilter, ProfileId, ProfilePaths, ProxyConfig, TargetBrowser,
-    TargetOs, format_proxy_label, normalize_profile, validate_profile,
+    format_proxy_label, normalize_profile, validate_profile,
 };
 use mimic_launcher::LaunchOptions;
 use serde_json::{Map, Value, json};
@@ -79,6 +82,7 @@ pub fn list_profiles(
                 "proxy_protocol": p.proxy.protocol,
                 "running": session.is_some(),
                 "pid": session.as_ref().map(|s| s.pid),
+                "owner_pid": session.as_ref().map(|s| s.owner_pid),
                 "cdp_port": session.as_ref().and_then(|s| s.cdp_port),
                 "proxy_port": session.as_ref().map(|s| s.proxy_port),
                 "created_at": p.created_at,
@@ -145,6 +149,7 @@ pub fn create_profile(
         profile.proxy = parse_proxy_value(proxy_val, default_proto)?;
     }
 
+    apply_fingerprint_overrides(&mut profile.fingerprint, args)?;
     normalize_profile(&mut profile);
     validate_profile(&profile)?;
     ctx.store.create_profile(&profile)?;
@@ -195,6 +200,7 @@ pub fn update_profile(
         };
     }
 
+    apply_fingerprint_overrides(&mut profile.fingerprint, args)?;
     profile.updated_at = Utc::now().timestamp();
     normalize_profile(&mut profile);
     validate_profile(&profile)?;
@@ -233,9 +239,11 @@ pub async fn launch_profile(
 
     let session = ctx
         .launch_manager
-        .launch_profile_with_options(&profile, &paths, start_url, LaunchOptions { enable_cdp: true })
+        .attach_or_launch_profile(&profile, &paths, start_url, LaunchOptions::default())
         .await?;
-    ctx.store.mark_launched(&id, session.started_at)?;
+    if !session.attached {
+        ctx.store.mark_launched(&id, session.started_at)?;
+    }
 
     Ok(ToolCallResult::json_ok(&serde_json::to_value(session)?))
 }
@@ -248,50 +256,4 @@ pub async fn stop_profile(
     ctx.cdp.clear_profile(id.as_str()).await;
     let stopped = ctx.launch_manager.stop_profile(&id).await?;
     Ok(ToolCallResult::json_ok(&json!({ "stopped": stopped, "profile_id": id })))
-}
-
-fn parse_browser(raw: &str) -> Result<TargetBrowser, McpError> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "chrome" => Ok(TargetBrowser::Chrome),
-        "safari" => Ok(TargetBrowser::Safari),
-        "edge" => Ok(TargetBrowser::Edge),
-        "firefox" => Ok(TargetBrowser::Firefox),
-        other => Err(McpError::InvalidArgs(format!("unsupported browser: {other}"))),
-    }
-}
-
-fn parse_os(raw: &str) -> Result<TargetOs, McpError> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "macos" | "mac" | "darwin" => Ok(TargetOs::MacOs),
-        "windows" | "win" => Ok(TargetOs::Windows),
-        "linux" => Ok(TargetOs::Linux),
-        other => Err(McpError::InvalidArgs(format!("unsupported os: {other}"))),
-    }
-}
-
-fn parse_tags(val: Option<&Value>) -> Result<Option<Vec<String>>, McpError> {
-    let Some(v) = val else {
-        return Ok(None);
-    };
-    let arr = v
-        .as_array()
-        .ok_or_else(|| McpError::InvalidArgs("'tags' must be an array of strings".into()))?;
-    arr.iter()
-        .map(|item| {
-            item.as_str()
-                .map(str::to_string)
-                .ok_or_else(|| McpError::InvalidArgs("each tag must be a string".into()))
-        })
-        .collect::<Result<Vec<_>, _>>()
-        .map(Some)
-}
-
-fn default_target_os() -> TargetOs {
-    if cfg!(target_os = "macos") {
-        TargetOs::MacOs
-    } else if cfg!(target_os = "windows") {
-        TargetOs::Windows
-    } else {
-        TargetOs::Linux
-    }
 }

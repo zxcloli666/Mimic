@@ -1,9 +1,13 @@
 pub mod browser;
+pub mod browser_extra;
 pub mod browser_tabs;
+pub mod profile_fp;
 pub mod profiles;
 pub mod proxies;
 pub mod schema_browser;
 pub mod schema_profiles;
+pub mod schema_vault;
+pub mod vault;
 
 use crate::error::McpError;
 use crate::protocol::{ToolCallResult, ToolDefinition};
@@ -13,6 +17,7 @@ use serde_json::{Map, Value};
 pub fn all_tool_definitions() -> Vec<ToolDefinition> {
     let mut tools = schema_profiles::profile_tool_definitions();
     tools.extend(schema_browser::browser_tool_definitions());
+    tools.extend(schema_vault::vault_tool_definitions());
     tools
 }
 
@@ -61,6 +66,14 @@ pub async fn dispatch_tool(
         "browser_screenshot" => browser::screenshot(ctx, &args).await,
         "browser_cookies_get" => browser::cookies_get(ctx, &args).await,
         "browser_cookies_set" => browser::cookies_set(ctx, &args).await,
+        "browser_upload_file" => browser_extra::upload_file(ctx, &args).await,
+        "browser_handle_dialog" => browser_extra::handle_dialog(ctx, &args).await,
+        "vault_status" => vault::vault_status(ctx),
+        "vault_unlock" => vault::vault_unlock(ctx, &args),
+        "vault_lock" => vault::vault_lock(ctx),
+        "vault_list_entries" => vault::vault_list_entries(ctx, &args),
+        "vault_save_entry" => vault::vault_save_entry(ctx, &args),
+        "vault_generate_password" => vault::vault_generate_password(&args),
         other => Err(McpError::UnknownTool(other.to_string())),
     }
 }

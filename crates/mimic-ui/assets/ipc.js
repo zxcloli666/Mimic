@@ -159,9 +159,29 @@
     return (bytes / (1024 * 1024)).toFixed(1) + " МБ";
   }
 
+  function copyToClipboard(text, okLabel) {
+    if (!text) return;
+    const fallback = () => {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.cssText = "position:fixed;opacity:0;pointer-events:none";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      showToast(ok ? okLabel : "Не удалось скопировать", ok ? "ok" : "error");
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => showToast(okLabel, "ok"), fallback);
+    } else {
+      fallback();
+    }
+  }
+
   window.MimicBridge = {
     invoke,
     showToast,
+    copyToClipboard,
     osLabel,
     protoLabel,
     proxyEndpoint,

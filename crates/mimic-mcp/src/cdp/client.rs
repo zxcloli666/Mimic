@@ -1,4 +1,5 @@
-use crate::cdp::http::{CdpTarget, cdp_http_request};
+use crate::cdp::dialog::{DialogHandle, DialogSession, handle_dialog as handle_dialog_direct};
+use crate::cdp::http::{CdpTarget, cdp_http_request, encode_query_component, fetch_targets};
 use crate::cdp::ws::WsClient;
 use crate::error::McpError;
 use serde_json::{Value, json};
@@ -59,6 +60,14 @@ impl CdpConnection {
         Err(McpError::Cdp("CDP websocket closed before reply".into()))
     }
 
+    pub async fn wait_readable(&mut self) -> Result<(), McpError> {
+        self.ws.wait_readable().await
+    }
+
+    pub async fn recv_event_once(&mut self) -> Result<Option<String>, McpError> {
+        self.ws.recv_text().await
+    }
+
     pub async fn close(mut self) {
         let _ = self.ws.close().await;
     }
@@ -67,6 +76,7 @@ impl CdpConnection {
 #[derive(Default)]
 struct ProfileCdpState {
     active_target_id: Option<String>,
+    dialog_session: Option<DialogSession>,
 }
 
 #[derive(Default)]
@@ -93,7 +103,11 @@ impl CdpManager {
 
     pub async fn set_active_target(&self, profile_id: &str, target_id: String) {
         let mut guard = self.states.lock().await;
-        guard.entry(profile_id.to_string()).or_default().active_target_id = Some(target_id);
+        let state = guard.entry(profile_id.to_string()).or_default();
+        if state.active_target_id.as_deref() != Some(target_id.as_str()) {
+            state.dialog_session = None;
+        }
+        state.active_target_id = Some(target_id);
     }
 
     pub async fn list_page_targets(&self, port: u16) -> Result<Vec<CdpTarget>, McpError> {
@@ -150,8 +164,60 @@ impl CdpManager {
             .ws_url
             .as_deref()
             .ok_or_else(|| McpError::Cdp("target missing webSocketDebuggerUrl".into()))?;
+        self.ensure_dialog_session(profile_id, &target.id, ws_url)
+            .await;
         let conn = CdpConnection::connect(ws_url).await?;
         Ok((target, conn))
+    }
+
+    pub async fn handle_dialog(
+        &self,
+        profile_id: &str,
+        port: u16,
+        accept: bool,
+        prompt_text: Option<&str>,
+    ) -> Result<Value, McpError> {
+        let handle: Option<DialogHandle> = {
+            let guard = self.states.lock().await;
+            guard
+                .get(profile_id)
+                .and_then(|st| st.dialog_session.as_ref())
+                .filter(|s| !s.is_closed())
+                .map(DialogSession::sender)
+        };
+        if let Some(dialog) = handle {
+            return dialog.handle(accept, prompt_text).await;
+        }
+        let target = self.resolve_active_target(profile_id, port).await?;
+        let ws_url = target
+            .ws_url
+            .as_deref()
+            .ok_or_else(|| McpError::Cdp("target missing webSocketDebuggerUrl".into()))?;
+        let mut conn = CdpConnection::connect(ws_url).await?;
+        let res = handle_dialog_direct(&mut conn, accept, prompt_text).await;
+        conn.close().await;
+        res
+    }
+
+    async fn ensure_dialog_session(&self, profile_id: &str, target_id: &str, ws_url: &str) {
+        {
+            let guard = self.states.lock().await;
+            if let Some(session) = guard
+                .get(profile_id)
+                .and_then(|st| st.dialog_session.as_ref())
+                && session.matches(target_id, ws_url)
+            {
+                return;
+            }
+        }
+        if let Ok(session) = DialogSession::connect(target_id.to_string(), ws_url.to_string()).await
+        {
+            let mut guard = self.states.lock().await;
+            let state = guard.entry(profile_id.to_string()).or_default();
+            if state.active_target_id.as_deref() == Some(target_id) {
+                state.dialog_session = Some(session);
+            }
+        }
     }
 
     pub async fn new_tab(
@@ -218,32 +284,9 @@ impl CdpManager {
             let mut guard = self.states.lock().await;
             if let Some(st) = guard.get_mut(profile_id) {
                 st.active_target_id = None;
+                st.dialog_session = None;
             }
         }
         Ok(resolved_id)
     }
-}
-
-async fn fetch_targets(port: u16) -> Result<Vec<CdpTarget>, McpError> {
-    let (status, body) = cdp_http_request(port, "GET", "/json/list").await?;
-    if !(200..300).contains(&status) {
-        return Err(McpError::Cdp(format!(
-            "CDP /json/list returned HTTP {status}"
-        )));
-    }
-    serde_json::from_str(&body)
-        .map_err(|e| McpError::Cdp(format!("parse /json/list: {e}")))
-}
-
-fn encode_query_component(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    for b in raw.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~' | b':' | b'/' | b'?')
-        {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
 }

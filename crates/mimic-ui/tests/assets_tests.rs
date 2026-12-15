@@ -1,6 +1,6 @@
 use mimic_ui::{
     APP_JS, COMPONENTS_CSS, EDITOR_MODAL_JS, ICONS_JS, INDEX_HTML_TEMPLATE, IPC_JS, LAYOUT_CSS,
-    MODAL_CSS, PROFILES_VIEW_JS, PROXIES_VIEW_JS, SIDEBAR_JS, STATE_JS, TOKENS_CSS,
+    MODAL_CSS, PROFILES_VIEW_JS, PROXIES_VIEW_JS, SIDEBAR_JS, STATE_JS, TOKENS_CSS, VAULT_VIEW_JS,
     render_index_html,
 };
 
@@ -18,6 +18,7 @@ fn rendered_html_inlines_assets_and_has_clean_russian_copy() {
         "/*__SIDEBAR_JS__*/",
         "/*__PROFILES_VIEW_JS__*/",
         "/*__PROXIES_VIEW_JS__*/",
+        "/*__VAULT_VIEW_JS__*/",
         "/*__EDITOR_MODAL_JS__*/",
         "/*__APP_JS__*/",
     ] {
@@ -28,6 +29,7 @@ fn rendered_html_inlines_assets_and_has_clean_russian_copy() {
         "Профили",
         "Запущенные",
         "Прокси",
+        "Пароли",
         "Папки",
         "Теги",
         "Новый профиль",
@@ -52,6 +54,7 @@ fn assets_have_zero_ai_buzzwords_emojis_or_native_dialogs_and_fit_line_budget() 
         ("sidebar.js", SIDEBAR_JS),
         ("profiles_view.js", PROFILES_VIEW_JS),
         ("proxies_view.js", PROXIES_VIEW_JS),
+        ("vault_view.js", VAULT_VIEW_JS),
         ("editor_modal.js", EDITOR_MODAL_JS),
         ("app.js", APP_JS),
     ];
@@ -90,6 +93,7 @@ fn assets_have_zero_ai_buzzwords_emojis_or_native_dialogs_and_fit_line_budget() 
         ("sidebar.js", SIDEBAR_JS),
         ("profiles_view.js", PROFILES_VIEW_JS),
         ("proxies_view.js", PROXIES_VIEW_JS),
+        ("vault_view.js", VAULT_VIEW_JS),
         ("editor_modal.js", EDITOR_MODAL_JS),
         ("app.js", APP_JS),
     ] {

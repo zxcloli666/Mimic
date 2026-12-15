@@ -1,4 +1,7 @@
 use crate::error::LaunchError;
+use crate::process_util::is_pid_alive;
+#[cfg(unix)]
+use crate::process_util::send_sigterm;
 use mimic_core::ProfilePaths;
 use serde_json::{Map, Value};
 use std::fs;
@@ -88,6 +91,10 @@ fn patch_preferences(
     }
 
     root.insert("credentials_enable_service".to_string(), Value::Bool(false));
+    root.insert(
+        "credentials_enable_autosignin".to_string(),
+        Value::Bool(false),
+    );
 
     write_json_atomic(&prefs_path, &default_dir.join(".Preferences.tmp"), root)
 }
@@ -160,18 +167,6 @@ fn parse_singleton_lock_pid(lock_path: &Path) -> Option<u32> {
     pid_str.parse::<u32>().ok().filter(|pid| *pid > 0)
 }
 
-#[cfg(unix)]
-fn is_pid_alive(pid: u32) -> bool {
-    use std::process::{Command, Stdio};
-    Command::new("kill")
-        .args(["-0", &pid.to_string()])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
-}
-
 pub fn terminate_child_gracefully(child: &mut Child) {
     if matches!(child.try_wait(), Ok(Some(_))) {
         return;
@@ -179,14 +174,7 @@ pub fn terminate_child_gracefully(child: &mut Child) {
 
     #[cfg(unix)]
     {
-        use std::process::{Command, Stdio};
-        let pid = child.id();
-        let _ = Command::new("kill")
-            .args(["-TERM", &pid.to_string()])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+        send_sigterm(child.id());
 
         let deadline = Instant::now() + GRACEFUL_EXIT_TIMEOUT;
         while Instant::now() < deadline {
@@ -199,9 +187,4 @@ pub fn terminate_child_gracefully(child: &mut Child) {
 
     let _ = child.kill();
     let _ = child.wait();
-}
-
-#[cfg(not(unix))]
-fn is_pid_alive(_pid: u32) -> bool {
-    false
 }

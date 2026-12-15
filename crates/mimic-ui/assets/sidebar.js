@@ -24,9 +24,26 @@
 
     el("badge-proxies").textContent = String(state.proxies.length);
 
+    const vaultBadge = el("badge-vault");
+    const vs = state.vaultStatus || { exists: false, unlocked: false, entry_count: 0 };
+    if (!vs.exists) {
+      vaultBadge.textContent = "—";
+      vaultBadge.classList.remove("live");
+      vaultBadge.title = "Хранилище не создано";
+    } else if (vs.unlocked) {
+      vaultBadge.textContent = String(vs.entry_count || 0);
+      vaultBadge.classList.add("live");
+      vaultBadge.title = "Хранилище разблокировано";
+    } else {
+      vaultBadge.innerHTML = iconHtml("lock", 11);
+      vaultBadge.classList.remove("live");
+      vaultBadge.title = "Хранилище закрыто";
+    }
+
     el("nav-profiles").classList.toggle("active", state.view === "profiles" && !state.onlyRunning);
     el("nav-running").classList.toggle("active", state.view === "profiles" && state.onlyRunning);
     el("nav-proxies").classList.toggle("active", state.view === "proxies");
+    el("nav-vault").classList.toggle("active", state.view === "vault");
 
     renderFolders();
     renderTags();

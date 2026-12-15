@@ -1,7 +1,9 @@
 use crate::cdp::actions::eval_js;
 use crate::cdp::client::CdpConnection;
+use crate::cdp::keys::{map_key_spec, parse_key_combo, shortcut_command};
 use crate::cdp::scripts::{
-    dom_click_fallback_script, focus_input_script, locate_target_script, select_option_script,
+    dispatch_change_script, dom_click_fallback_script, focus_input_script, locate_target_script,
+    select_option_script,
 };
 use crate::error::McpError;
 use serde_json::{Value, json};
@@ -128,17 +130,10 @@ pub async fn type_text(
         conn.send("Input.insertText", json!({ "text": text })).await?;
     }
 
-    let sel_json = serde_json::to_string(selector)?;
-    let _ = eval_js(
-        conn,
-        &format!(
-            "(() => {{ const el = document.querySelector({sel_json}); if (el) el.dispatchEvent(new Event('change', {{ bubbles: true }})); }})()"
-        ),
-    )
-    .await;
+    let _ = eval_js(conn, &dispatch_change_script(selector)).await;
 
     if submit {
-        press_key(conn, "Enter").await?;
+        press_key(conn, "Enter", &[]).await?;
     }
 
     Ok(json!({
@@ -171,18 +166,46 @@ pub async fn select_option(
     Ok(res)
 }
 
-pub async fn press_key(conn: &mut CdpConnection, key: &str) -> Result<Value, McpError> {
-    let (key_name, code, vk, text) = map_key_spec(key);
+pub async fn press_key(
+    conn: &mut CdpConnection,
+    key: &str,
+    modifiers: &[String],
+) -> Result<Value, McpError> {
+    let combo = parse_key_combo(key, modifiers)?;
+    let mask = combo.modifiers_mask;
+    let (key_name, code, vk, text) = map_key_spec(&combo.base_key, mask);
+
+    let mut active_mask = 0u32;
+    for &(m_key, m_code, m_vk, m_bit) in &combo.modifier_keys {
+        active_mask |= m_bit;
+        conn.send(
+            "Input.dispatchKeyEvent",
+            json!({
+                "type": "rawKeyDown",
+                "key": m_key,
+                "code": m_code,
+                "windowsVirtualKeyCode": m_vk,
+                "nativeVirtualKeyCode": m_vk,
+                "modifiers": active_mask
+            }),
+        )
+        .await?;
+    }
+
     let mut down = json!({
         "type": "keyDown",
         "key": key_name,
         "code": code,
         "windowsVirtualKeyCode": vk,
-        "nativeVirtualKeyCode": vk
+        "nativeVirtualKeyCode": vk,
+        "modifiers": mask
     });
     if let Some(ch) = text {
         down["text"] = json!(ch);
         down["unmodifiedText"] = json!(ch);
+    }
+    if let Some(cmd) = shortcut_command(&key_name, mask) {
+        down["commands"] = json!([cmd]);
     }
     conn.send("Input.dispatchKeyEvent", down).await?;
 
@@ -193,12 +216,34 @@ pub async fn press_key(conn: &mut CdpConnection, key: &str) -> Result<Value, Mcp
             "key": key_name,
             "code": code,
             "windowsVirtualKeyCode": vk,
-            "nativeVirtualKeyCode": vk
+            "nativeVirtualKeyCode": vk,
+            "modifiers": mask
         }),
     )
     .await?;
 
-    Ok(json!({ "pressed": true, "key": key }))
+    for &(m_key, m_code, m_vk, m_bit) in combo.modifier_keys.iter().rev() {
+        active_mask &= !m_bit;
+        conn.send(
+            "Input.dispatchKeyEvent",
+            json!({
+                "type": "keyUp",
+                "key": m_key,
+                "code": m_code,
+                "windowsVirtualKeyCode": m_vk,
+                "nativeVirtualKeyCode": m_vk,
+                "modifiers": active_mask
+            }),
+        )
+        .await?;
+    }
+
+    Ok(json!({
+        "pressed": true,
+        "key": key,
+        "base_key": combo.base_key,
+        "modifiers": mask
+    }))
 }
 
 async fn dispatch_mouse_click(
@@ -244,32 +289,4 @@ async fn dispatch_mouse_click(
         .await?;
     }
     Ok(())
-}
-
-fn map_key_spec(key: &str) -> (String, String, u32, Option<String>) {
-    match key {
-        "Enter" | "Return" => ("Enter".into(), "Enter".into(), 13, Some("\r".into())),
-        "Tab" => ("Tab".into(), "Tab".into(), 9, None),
-        "Escape" | "Esc" => ("Escape".into(), "Escape".into(), 27, None),
-        "Backspace" => ("Backspace".into(), "Backspace".into(), 8, None),
-        "Delete" => ("Delete".into(), "Delete".into(), 46, None),
-        "Space" | " " => (" ".into(), "Space".into(), 32, Some(" ".into())),
-        "ArrowUp" => ("ArrowUp".into(), "ArrowUp".into(), 38, None),
-        "ArrowDown" => ("ArrowDown".into(), "ArrowDown".into(), 40, None),
-        "ArrowLeft" => ("ArrowLeft".into(), "ArrowLeft".into(), 37, None),
-        "ArrowRight" => ("ArrowRight".into(), "ArrowRight".into(), 39, None),
-        "Home" => ("Home".into(), "Home".into(), 36, None),
-        "End" => ("End".into(), "End".into(), 35, None),
-        "PageUp" => ("PageUp".into(), "PageUp".into(), 33, None),
-        "PageDown" => ("PageDown".into(), "PageDown".into(), 34, None),
-        other => {
-            let text = if other.chars().count() == 1 {
-                Some(other.to_string())
-            } else {
-                None
-            };
-            let vk = other.bytes().next().map(u32::from).unwrap_or(0);
-            (other.to_string(), other.to_string(), vk, text)
-        }
-    }
 }

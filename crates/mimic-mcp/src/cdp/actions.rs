@@ -1,4 +1,5 @@
 use crate::cdp::client::CdpConnection;
+use crate::cdp::deep::DEEP_DOM_HELPER_JS;
 use crate::cdp::scripts::{snapshot_script, wait_condition_script};
 use crate::error::McpError;
 use serde_json::{Value, json};
@@ -100,9 +101,14 @@ pub async fn history(
     page_summary(conn).await
 }
 
-pub async fn snapshot(conn: &mut CdpConnection, max_chars: Option<usize>) -> Result<Value, McpError> {
-    let limit = max_chars.unwrap_or(8000).clamp(200, 64_000);
-    eval_js(conn, &snapshot_script(limit)).await
+pub async fn snapshot(
+    conn: &mut CdpConnection,
+    max_chars: Option<usize>,
+    max_elements: Option<usize>,
+) -> Result<Value, McpError> {
+    let char_limit = max_chars.unwrap_or(8000).clamp(200, 64_000);
+    let elem_limit = max_elements.unwrap_or(200).clamp(10, 1000);
+    eval_js(conn, &snapshot_script(char_limit, elem_limit)).await
 }
 
 pub async fn scroll(
@@ -116,11 +122,12 @@ pub async fn scroll(
     let sel_json = serde_json::to_string(&selector).unwrap_or_else(|_| "null".to_string());
     let script = format!(
         r#"(() => {{
+{DEEP_DOM_HELPER_JS}
   const sel = {sel_json};
   if (sel) {{
-    const el = document.querySelector(sel);
-    if (!el) return {{ ok: false, error: 'selector not found' }};
-    el.scrollIntoView({{ block: 'center', inline: 'center', behavior: 'instant' }});
+    const hit = __deepQuery(sel);
+    if (!hit) return {{ ok: false, error: 'selector not found' }};
+    hit.el.scrollIntoView({{ block: 'center', inline: 'center', behavior: 'instant' }});
   }} else if ({to_top}) {{
     window.scrollTo(0, 0);
   }} else if ({to_bottom}) {{
@@ -198,10 +205,11 @@ pub async fn screenshot(
         let sel_json = serde_json::to_string(sel)?;
         let clip_script = format!(
             r#"(() => {{
-  const el = document.querySelector({sel_json});
-  if (!el) return null;
-  el.scrollIntoView({{ block: 'center', inline: 'center', behavior: 'instant' }});
-  const r = el.getBoundingClientRect();
+{DEEP_DOM_HELPER_JS}
+  const hit = __deepQuery({sel_json});
+  if (!hit) return null;
+  hit.el.scrollIntoView({{ block: 'center', inline: 'center', behavior: 'instant' }});
+  const r = __vpRect(hit.el, hit.ctx);
   return {{ x: r.left + window.scrollX, y: r.top + window.scrollY, width: Math.max(1, r.width), height: Math.max(1, r.height), scale: 1 }};
 }})()"#
         );

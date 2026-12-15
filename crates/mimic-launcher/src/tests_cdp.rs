@@ -41,19 +41,31 @@ fn session_info_serde_is_backwards_compatible() {
     let base = SessionInfo {
         profile_id: ProfileId::from("p-serde"),
         pid: 1234,
+        owner_pid: 0,
         proxy_port: 41000,
         cdp_port: None,
         runtime: RuntimeKind::ManagedChromium,
         binary_path: PathBuf::from("/opt/mimic/chrome"),
         started_at: 1_700_000_000,
+        attached: false,
     };
 
     let json_without_cdp: Value = serde_json::to_value(&base).unwrap();
     assert!(json_without_cdp.get("cdp_port").is_none());
 
-    let legacy_decoded: SessionInfo = serde_json::from_value(json_without_cdp).unwrap();
+    let legacy_json = serde_json::json!({
+        "profile_id": "p-serde",
+        "pid": 1234,
+        "proxy_port": 41000,
+        "runtime": "ManagedChromium",
+        "binary_path": "/opt/mimic/chrome",
+        "started_at": 1_700_000_000
+    });
+    let legacy_decoded: SessionInfo = serde_json::from_value(legacy_json).unwrap();
     assert_eq!(legacy_decoded, base);
     assert_eq!(legacy_decoded.cdp_port, None);
+    assert_eq!(legacy_decoded.owner_pid, 0);
+    assert!(!legacy_decoded.attached);
 
     let mut with_cdp = base.clone();
     with_cdp.cdp_port = Some(42123);
@@ -122,7 +134,7 @@ async fn launch_profile_with_options_requires_installed_runtime() {
     let manager = LaunchManager::new(dir.path().to_path_buf());
 
     let err = manager
-        .launch_profile_with_options(&profile, &paths, None, LaunchOptions { enable_cdp: true })
+        .launch_profile_with_options(&profile, &paths, None, LaunchOptions::default())
         .await
         .unwrap_err();
     assert!(matches!(err, LaunchError::RuntimeNotInstalled(_)));
@@ -151,7 +163,16 @@ async fn launch_manager_enables_cdp_only_when_requested_and_keeps_sandbox() {
     let p_plain = make_profile("cdp-off");
     let paths_plain = ProfilePaths::for_profile(dir.path(), &p_plain.id).unwrap();
     let s_plain = manager
-        .launch_profile_with_binary(&p_plain, &paths_plain, None, &binary)
+        .launch_profile_with_binary_options(
+            &p_plain,
+            &paths_plain,
+            None,
+            &binary,
+            LaunchOptions {
+                enable_cdp: false,
+                vault_bridge: None,
+            },
+        )
         .await
         .unwrap();
     assert_eq!(s_plain.cdp_port, None);
@@ -162,13 +183,7 @@ async fn launch_manager_enables_cdp_only_when_requested_and_keeps_sandbox() {
     let p_cdp = make_profile("cdp-on");
     let paths_cdp = ProfilePaths::for_profile(dir.path(), &p_cdp.id).unwrap();
     let s_cdp = manager
-        .launch_profile_with_binary_options(
-            &p_cdp,
-            &paths_cdp,
-            Some("about:blank"),
-            &binary,
-            LaunchOptions { enable_cdp: true },
-        )
+        .launch_profile_with_binary(&p_cdp, &paths_cdp, Some("about:blank"), &binary)
         .await
         .unwrap();
 

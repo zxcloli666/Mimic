@@ -121,7 +121,6 @@ fn build_browser_args(
         format!("--proxy-server=http://127.0.0.1:{proxy_port}"),
         "--proxy-bypass-list=<-loopback>".to_string(),
         format!("--load-extension={ext_dir}"),
-        format!("--disable-extensions-except={ext_dir}"),
     ];
 
     let webrtc_policy = match fp.webrtc {

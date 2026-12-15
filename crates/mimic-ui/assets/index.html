@@ -36,6 +36,10 @@
           <span class="nav-btn-left"><span id="ico-nav-proxies"></span><span>Прокси</span></span>
           <span id="badge-proxies" class="nav-badge">0</span>
         </button>
+        <button id="nav-vault" class="nav-btn" type="button">
+          <span class="nav-btn-left"><span id="ico-nav-vault"></span><span>Пароли</span></span>
+          <span id="badge-vault" class="nav-badge"></span>
+        </button>
       </nav>
 
       <div class="sidebar-scroll">
@@ -184,6 +188,8 @@
           </div>
         </div>
       </section>
+
+      <section id="view-vault" class="view-panel hidden"></section>
     </main>
   </div>
 
@@ -237,6 +243,8 @@
     </section>
   </div>
 
+  <div id="vault-modal-backdrop" class="modal-backdrop hidden" aria-hidden="true"></div>
+
   <div id="confirm-backdrop" class="modal-backdrop hidden" aria-hidden="true">
     <section class="modal-card modal-sm" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
       <header class="modal-head">
@@ -263,6 +271,7 @@
 /*__SIDEBAR_JS__*/
 /*__PROFILES_VIEW_JS__*/
 /*__PROXIES_VIEW_JS__*/
+/*__VAULT_VIEW_JS__*/
 /*__EDITOR_MODAL_JS__*/
 /*__APP_JS__*/
   </script>

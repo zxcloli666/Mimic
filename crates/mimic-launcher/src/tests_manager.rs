@@ -83,7 +83,7 @@ fn builds_clean_isolated_launch_specs_with_zero_bad_flags() {
         assert!(spec.args.contains(&format!("--disk-cache-dir={}", paths.cache_dir.display())));
         assert!(spec.args.contains(&"--proxy-server=http://127.0.0.1:45123".to_string()));
         assert!(spec.args.contains(&format!("--load-extension={}", paths.extension_dir.display())));
-        assert!(spec.args.contains(&format!("--disable-extensions-except={}", paths.extension_dir.display())));
+        assert!(!spec.args.iter().any(|a| a.starts_with("--disable-extensions-except")));
         assert!(!spec.args.iter().any(|a| a.contains("ignore-certificate-errors")));
         assert!(!spec.args.iter().any(|a| a.contains("enable-automation")));
         assert!(spec.args.contains(&"--force-webrtc-ip-handling-policy=disable_non_proxied_udp".to_string()));

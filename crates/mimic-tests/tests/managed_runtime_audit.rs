@@ -80,6 +80,7 @@ fn launcher_has_zero_bad_flags_and_zero_chrome_for_testing_refs() {
         "--no-sandbox",
         "--disable-web-security",
         "--allow-running-insecure-content",
+        "--disable-extensions-except",
     ];
     for flag in forbidden_flags {
         assert!(
@@ -87,6 +88,7 @@ fn launcher_has_zero_bad_flags_and_zero_chrome_for_testing_refs() {
             "forbidden Chromium flag '{flag}' in command_builder.rs"
         );
     }
+    assert!(cmd_builder.contains("--load-extension="), "must preserve --load-extension=");
 
     let mut runtime_files = Vec::new();
     collect_rs_files(&root.join("crates/mimic-launcher/src"), &mut runtime_files);

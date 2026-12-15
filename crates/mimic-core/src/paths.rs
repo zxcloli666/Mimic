@@ -34,6 +34,22 @@ impl AppDirs {
         let exe_dir = exe.parent()?;
         Some(exe_dir.join("runtime"))
     }
+
+    pub fn sessions_dir(data_root: &Path) -> PathBuf {
+        data_root.join("sessions")
+    }
+
+    pub fn session_file(data_root: &Path, profile_id: &ProfileId) -> PathBuf {
+        Self::sessions_dir(data_root).join(format!("{}.json", profile_id.as_str()))
+    }
+
+    pub fn vault_dir(data_root: &Path) -> PathBuf {
+        data_root.join("vault")
+    }
+
+    pub fn default_vault_path(data_root: &Path) -> PathBuf {
+        Self::vault_dir(data_root).join("mimic.kdbx")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

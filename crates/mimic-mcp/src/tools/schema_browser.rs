@@ -84,13 +84,14 @@ pub fn browser_tool_definitions() -> Vec<ToolDefinition> {
         ),
         tool(
             "browser_snapshot",
-            "Extract a compact structured snapshot of the active page: url, title, visible text, and indexed links, buttons, inputs, selects, checkboxes, and radios with coordinates and CSS selectors.",
+            "Extract a structured snapshot of the active page (including open Shadow DOM and same-origin iframes): url, title, visible text, and indexed links, buttons, and inputs with coordinates and CSS selectors.",
             json!({
                 "type": "object",
                 "required": ["profile_id"],
                 "properties": {
                     "profile_id": { "type": "string" },
-                    "max_chars": { "type": "integer", "minimum": 200, "maximum": 64000 }
+                    "max_chars": { "type": "integer", "minimum": 200, "maximum": 64000 },
+                    "max_elements": { "type": "integer", "minimum": 10, "maximum": 1000 }
                 }
             }),
         ),
@@ -157,13 +158,17 @@ pub fn browser_tool_definitions() -> Vec<ToolDefinition> {
         ),
         tool(
             "browser_press_key",
-            "Dispatch a keyboard keyDown/keyUp event (e.g. Enter, Escape, Tab, Backspace, ArrowDown, Space, or a character).",
+            "Dispatch a keyboard keyDown/keyUp event with optional modifier keys or combos (e.g. Enter, Cmd+A, Ctrl+V, Shift+Enter).",
             json!({
                 "type": "object",
                 "required": ["profile_id", "key"],
                 "properties": {
                     "profile_id": { "type": "string" },
-                    "key": { "type": "string" }
+                    "key": { "type": "string" },
+                    "modifiers": {
+                        "type": "array",
+                        "items": { "type": "string", "enum": ["Alt", "Control", "Ctrl", "Meta", "Cmd", "Shift"] }
+                    }
                 }
             }),
         ),
@@ -252,6 +257,32 @@ pub fn browser_tool_definitions() -> Vec<ToolDefinition> {
                     "http_only": { "type": "boolean" },
                     "same_site": { "type": "string", "enum": ["Strict", "Lax", "None"] },
                     "expires": { "type": "number" }
+                }
+            }),
+        ),
+        tool(
+            "browser_upload_file",
+            "Upload one or more local files into an <input type=\"file\"> element (including inside open Shadow DOM or same-origin iframes).",
+            json!({
+                "type": "object",
+                "required": ["profile_id", "selector", "files"],
+                "properties": {
+                    "profile_id": { "type": "string" },
+                    "selector": { "type": "string" },
+                    "files": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+                }
+            }),
+        ),
+        tool(
+            "browser_handle_dialog",
+            "Accept or dismiss an active JavaScript alert, confirm, or prompt dialog on the page.",
+            json!({
+                "type": "object",
+                "required": ["profile_id", "accept"],
+                "properties": {
+                    "profile_id": { "type": "string" },
+                    "accept": { "type": "boolean" },
+                    "prompt_text": { "type": "string" }
                 }
             }),
         ),

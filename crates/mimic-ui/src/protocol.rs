@@ -1,11 +1,13 @@
 use crate::dto::{
-    ImportProxiesResult, ListProfilesResult, ProxyCheckInfo, ProxyParseInfo, RuntimeStatusInfo,
+    GeneratedPasswordInfo, ImportProxiesResult, ListProfilesResult, ProxyCheckInfo, ProxyParseInfo,
+    RuntimeStatusInfo, VaultImportResult,
 };
 use mimic_core::{
     FingerprintSpec, PresetCatalog, Profile, ProfileFilter, ProfileId, ProxyConfig, ProxyPreset,
     ProxyProtocol, TargetBrowser, TargetOs,
 };
 use mimic_launcher::SessionInfo;
+use mimic_vault::{VaultEntry, VaultStatus};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,6 +118,63 @@ pub enum UiRequest {
     DeleteProxyPreset {
         id: String,
     },
+    #[serde(alias = "vault_status")]
+    VaultStatus,
+    #[serde(alias = "vault_create")]
+    VaultCreate {
+        master_password: String,
+    },
+    #[serde(alias = "vault_unlock")]
+    VaultUnlock {
+        master_password: String,
+    },
+    #[serde(alias = "vault_lock")]
+    VaultLock,
+    #[serde(alias = "vault_list")]
+    VaultList {
+        #[serde(default)]
+        query: Option<String>,
+        #[serde(default)]
+        profile_id: Option<String>,
+    },
+    #[serde(alias = "vault_save")]
+    VaultSave {
+        #[serde(default)]
+        id: Option<String>,
+        title: String,
+        #[serde(default)]
+        url: String,
+        #[serde(default)]
+        username: String,
+        #[serde(default)]
+        password: String,
+        #[serde(default)]
+        notes: String,
+        #[serde(default)]
+        profile_id: Option<String>,
+    },
+    #[serde(alias = "vault_delete")]
+    VaultDelete {
+        id: String,
+    },
+    #[serde(alias = "vault_generate_password")]
+    VaultGeneratePassword {
+        #[serde(default)]
+        length: Option<usize>,
+        #[serde(default)]
+        include_symbols: Option<bool>,
+    },
+    #[serde(alias = "vault_import_kdbx")]
+    VaultImportKdbx {
+        source_path: String,
+        source_password: String,
+        #[serde(default)]
+        master_password: Option<String>,
+    },
+    #[serde(alias = "vault_export_kdbx")]
+    VaultExportKdbx {
+        dest_path: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -132,6 +191,11 @@ pub enum UiPayload {
     Session(SessionInfo),
     ProxyPresets(Vec<ProxyPreset>),
     ProxyPreset(ProxyPreset),
+    VaultStatus(VaultStatus),
+    VaultEntries(Vec<VaultEntry>),
+    VaultEntry(VaultEntry),
+    GeneratedPassword(GeneratedPasswordInfo),
+    VaultImport(VaultImportResult),
     Bool(bool),
 }
 

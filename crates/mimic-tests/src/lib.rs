@@ -1,3 +1,4 @@
+pub mod mcp_harness;
 pub mod mock_http_proxy;
 pub mod mock_socks5;
 pub mod net_helpers;

@@ -58,13 +58,22 @@ pub fn profile_tool_definitions() -> Vec<ToolDefinition> {
                     "default_proxy_protocol": { "type": "string", "enum": ["Http", "Https", "Socks5"] },
                     "folder": { "type": "string" },
                     "tags": { "type": "array", "items": { "type": "string" } },
-                    "notes": { "type": "string" }
+                    "notes": { "type": "string" },
+                    "timezone": { "type": "string" },
+                    "locale": { "type": "string" },
+                    "accept_language": { "type": "string" },
+                    "screen_width": { "type": "integer", "minimum": 320 },
+                    "screen_height": { "type": "integer", "minimum": 240 },
+                    "pixel_ratio": { "type": ["string", "number"] },
+                    "webrtc": { "type": "string", "enum": ["ProxyOnly", "Disabled", "PublicOnly"] },
+                    "canvas_noise": { "type": "string", "enum": ["Deterministic", "Off"] },
+                    "audio_noise": { "type": "string", "enum": ["Deterministic", "Off"] }
                 }
             }),
         ),
         tool(
             "update_profile",
-            "Update an existing profile's name, browser/OS fingerprint, proxy, folder, tags, or notes.",
+            "Update an existing profile's name, browser/OS fingerprint, proxy, folder, tags, notes, or fine-grained fingerprint fields.",
             json!({
                 "type": "object",
                 "required": ["profile_id"],
@@ -77,7 +86,16 @@ pub fn profile_tool_definitions() -> Vec<ToolDefinition> {
                     "default_proxy_protocol": { "type": "string", "enum": ["Http", "Https", "Socks5"] },
                     "folder": { "type": ["string", "null"] },
                     "tags": { "type": "array", "items": { "type": "string" } },
-                    "notes": { "type": "string" }
+                    "notes": { "type": "string" },
+                    "timezone": { "type": "string" },
+                    "locale": { "type": "string" },
+                    "accept_language": { "type": "string" },
+                    "screen_width": { "type": "integer", "minimum": 320 },
+                    "screen_height": { "type": "integer", "minimum": 240 },
+                    "pixel_ratio": { "type": ["string", "number"] },
+                    "webrtc": { "type": "string", "enum": ["ProxyOnly", "Disabled", "PublicOnly"] },
+                    "canvas_noise": { "type": "string", "enum": ["Deterministic", "Off"] },
+                    "audio_noise": { "type": "string", "enum": ["Deterministic", "Off"] }
                 }
             }),
         ),
@@ -94,7 +112,7 @@ pub fn profile_tool_definitions() -> Vec<ToolDefinition> {
         ),
         tool(
             "launch_profile",
-            "Launch an isolated Mimic Browser instance for a profile with loopback CDP control enabled.",
+            "Attach to an already running Mimic Browser window for this profile or launch a new isolated instance with loopback CDP control enabled.",
             json!({
                 "type": "object",
                 "required": ["profile_id"],
