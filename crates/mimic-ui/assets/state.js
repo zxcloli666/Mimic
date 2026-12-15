@@ -19,12 +19,12 @@
       { id: "1366x768@1", label: "1366×768 (Ноутбук)", width: 1366, height: 768, avail_width: 1366, avail_height: 728, color_depth: 24, pixel_ratio: "1" },
     ],
     timezone_presets: [
-      { id: "Europe/Moscow", label: "Москва (UTC+3)", offset: "+03:00" },
-      { id: "Europe/Berlin", label: "Берлин (UTC+1)", offset: "+01:00" },
-      { id: "Europe/London", label: "Лондон (UTC+0)", offset: "+00:00" },
-      { id: "America/New_York", label: "Нью-Йорк (UTC-5)", offset: "-05:00" },
-      { id: "America/Los_Angeles", label: "Лос-Анджелес (UTC-8)", offset: "-08:00" },
-      { id: "Asia/Tokyo", label: "Токио (UTC+9)", offset: "+09:00" },
+      { id: "Europe/Moscow", label: "Москва (UTC+3)", offset: "UTC+3", city: "Москва", country: "Россия", lat: 55.75, lon: 37.62, default_locale: "ru-RU", region: "cis" },
+      { id: "Europe/Berlin", label: "Берлин (UTC+1)", offset: "UTC+1", city: "Берлин", country: "Германия", lat: 52.52, lon: 13.4, default_locale: "de-DE", region: "europe" },
+      { id: "Europe/London", label: "Лондон (UTC+0)", offset: "UTC+0", city: "Лондон", country: "Великобритания", lat: 51.51, lon: -0.13, default_locale: "en-GB", region: "europe" },
+      { id: "America/New_York", label: "Нью-Йорк (UTC-5)", offset: "UTC-5", city: "Нью-Йорк", country: "США", lat: 40.71, lon: -74.01, default_locale: "en-US", region: "americas" },
+      { id: "America/Los_Angeles", label: "Лос-Анджелес (UTC-8)", offset: "UTC-8", city: "Лос-Анджелес", country: "США", lat: 34.05, lon: -118.24, default_locale: "en-US", region: "americas" },
+      { id: "Asia/Tokyo", label: "Токио (UTC+9)", offset: "UTC+9", city: "Токио", country: "Япония", lat: 35.68, lon: 139.69, default_locale: "ja-JP", region: "asia" },
     ],
     locale_presets: [
       { id: "ru-RU", label: "Русский (ru-RU)", accept_language: "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7" },

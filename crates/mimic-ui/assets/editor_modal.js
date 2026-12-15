@@ -4,18 +4,11 @@
   const { invoke, showToast, osLabel, protoLabel, parseProxyLocal } = window.MimicBridge;
 
   const DIRECT = { protocol: "Direct", host: "", port: 0, username: null, password: null, tls_mitm: true };
-  let draft = null;
-  let isEditing = false;
-  let proxyMode = "direct";
-  let selectedPresetId = "";
-  let advancedOpen = false;
-  let proxyCheckState = null;
-  let onSaved = null;
-  let onProxiesChanged = null;
+  let draft = null, isEditing = false, proxyMode = "direct", selectedPresetId = "";
+  let advancedOpen = false, proxyCheckState = null, onSaved = null, onProxiesChanged = null;
 
   function init(callbacks) {
-    onSaved = callbacks.onSaved;
-    onProxiesChanged = callbacks.onProxiesChanged;
+    onSaved = callbacks.onSaved; onProxiesChanged = callbacks.onProxiesChanged;
     el("btn-close-editor").addEventListener("click", close);
     el("btn-cancel-editor").addEventListener("click", close);
     el("btn-delete-profile").addEventListener("click", handleDelete);
@@ -24,62 +17,52 @@
   }
 
   async function openNew() {
-    isEditing = false;
-    advancedOpen = false;
-    proxyMode = "direct";
-    selectedPresetId = "";
-    proxyCheckState = null;
+    isEditing = false; advancedOpen = false; proxyMode = "direct"; selectedPresetId = ""; proxyCheckState = null;
     try {
       const fp = await invoke("generate_fingerprint", { browser: "Chrome", os: "MacOs" });
-      draft = {
-        id: "", name: "", folder: state.filter.folder || null,
-        tags: state.filter.tag ? [state.filter.tag] : [], notes: "",
-        engine: "Chromium", proxy: Object.assign({}, DIRECT), fingerprint: fp,
-        created_at: 0, updated_at: 0, last_launched_at: null,
-      };
+      draft = { id: "", name: "", folder: state.filter.folder || null, tags: state.filter.tag ? [state.filter.tag] : [], notes: "", engine: "Chromium", proxy: Object.assign({}, DIRECT), fingerprint: fp, created_at: 0, updated_at: 0, last_launched_at: null };
       showModal("Новый профиль", false);
-    } catch (err) {
-      showToast(err.message, "error");
-    }
+    } catch (err) { showToast(err.message, "error"); }
   }
 
   async function openEdit(id, focusProxy) {
-    isEditing = true;
-    advancedOpen = false;
-    proxyCheckState = null;
+    isEditing = true; advancedOpen = false; proxyCheckState = null;
     try {
-      draft = await invoke("get_profile", { id });
-      detectProxyMode();
+      draft = await invoke("get_profile", { id }); detectProxyMode();
       showModal("Редактирование профиля", true);
-      if (focusProxy && el("ed-proxy-section")) {
-        el("ed-proxy-section").scrollIntoView({ behavior: "smooth", block: "nearest" });
-      }
-    } catch (err) {
-      showToast(err.message, "error");
-    }
+      if (focusProxy && el("ed-proxy-section")) el("ed-proxy-section").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    } catch (err) { showToast(err.message, "error"); }
   }
 
   function detectProxyMode() {
     const p = draft.proxy;
     if (!p || p.protocol === "Direct" || !p.host) { proxyMode = "direct"; selectedPresetId = ""; return; }
     const match = state.proxies.find((x) => x.config && x.config.protocol === p.protocol && x.config.host === p.host && x.config.port === p.port);
-    proxyMode = match ? "saved" : "manual";
-    selectedPresetId = match ? match.id : "";
+    proxyMode = match ? "saved" : "manual"; selectedPresetId = match ? match.id : "";
   }
 
   function showModal(title, showDelete) {
     el("editor-title").textContent = title;
     el("btn-delete-profile").classList.toggle("hidden", !showDelete);
     renderForm();
+    if (el("editor-form")) el("editor-form").scrollTop = 0;
     el("editor-backdrop").classList.remove("hidden");
     el("editor-backdrop").setAttribute("aria-hidden", "false");
     if (el("ed-name")) el("ed-name").focus();
   }
 
-  function close() {
-    el("editor-backdrop").classList.add("hidden");
-    el("editor-backdrop").setAttribute("aria-hidden", "true");
-    draft = null;
+  function close() { el("editor-backdrop").classList.add("hidden"); el("editor-backdrop").setAttribute("aria-hidden", "true"); draft = null; }
+
+  function fpSummaryText(fp) {
+    const ver = fp.browser_version ? " " + fp.browser_version.split(".")[0] : "";
+    const scr = fp.screen ? fp.screen.width + "×" + fp.screen.height : "";
+    return fp.target_browser + ver + " · " + osLabel(fp.target_os) + " · " + scr + " · " + fp.timezone;
+  }
+
+  function updateFpPreview() {
+    if (!draft) return;
+    if (el("ed-fp-summary")) el("ed-fp-summary").textContent = fpSummaryText(draft.fingerprint);
+    if (el("ed-fp-locale")) el("ed-fp-locale").textContent = draft.fingerprint.locale || "";
   }
 
   function renderForm() {
@@ -87,8 +70,8 @@
     const cats = state.catalogs;
     const bInfo = (cats.browsers || []).find((b) => b.id === fp.target_browser);
     const allowedOs = bInfo && bInfo.supported_os ? bInfo.supported_os : ["MacOs", "Windows", "Linux"];
-    const ver = fp.browser_version ? " " + fp.browser_version.split(".")[0] : "";
-    const scr = fp.screen ? fp.screen.width + "×" + fp.screen.height : "";
+    const formEl = el("editor-form");
+    const prevScroll = formEl ? formEl.scrollTop : 0;
 
     const browsersHtml = (cats.browsers || []).map((b) =>
       '<button type="button" class="choice-btn' + (fp.target_browser === b.id ? " active" : "") + '" data-browser="' + esc(b.id) + '">' + iconHtml(b.id, 15) + "<span>" + esc(b.label) + "</span></button>"
@@ -98,7 +81,7 @@
       '<button type="button" class="choice-btn' + (fp.target_os === o.id ? " active" : "") + '" data-os="' + esc(o.id) + '"' + (!allowedOs.includes(o.id) ? " disabled" : "") + ">" + iconHtml(o.id, 15) + "<span>" + esc(o.label) + "</span></button>"
     ).join("");
 
-    el("editor-form").innerHTML =
+    formEl.innerHTML =
       '<div id="ed-error" class="form-error hidden"></div>' +
       '<div class="field-grid-3">' +
         '<label class="field"><span class="field-label">Название профиля</span><input id="ed-name" class="input" type="text" value="' + esc(draft.name) + '" placeholder="Автоназвание, если пусто"></label>' +
@@ -108,7 +91,17 @@
       '<div class="form-section">' +
         '<div class="section-label-row"><span class="section-label">Браузер и ОС</span><button id="ed-regen" class="btn btn-ghost btn-sm" type="button">' + iconHtml("refresh", 13) + "<span>Новый отпечаток</span></button></div>" +
         '<div class="choice-grid">' + browsersHtml + '</div><div class="choice-grid choice-grid-3">' + osHtml + "</div>" +
-        '<div class="fp-preview"><span class="fp-preview-text">' + iconHtml(fp.target_browser, 14) + "<span>" + esc(fp.target_browser) + esc(ver) + " · " + esc(osLabel(fp.target_os)) + " · " + esc(scr) + " · " + esc(fp.timezone) + '</span></span><span class="mono">' + esc(fp.locale) + "</span></div>" +
+        '<div class="field-grid-2">' +
+          '<label class="field"><span class="field-label">Язык</span><select id="ed-locale" class="select select-full">' + buildSelectOpts(cats.locale_presets, fp.locale) + "</select></label>" +
+          '<div class="field"><label class="field-label" for="ed-timezone">Часовой пояс</label><div class="field-inline">' +
+            '<select id="ed-timezone" class="select select-full">' + buildSelectOpts(cats.timezone_presets, fp.timezone) + "</select>" +
+            '<button id="ed-tz-map" class="btn btn-secondary btn-sm" type="button" title="Выбрать город на карте">' + iconHtml("globe", 13) + "<span>Карта</span></button>" +
+          "</div></div>" +
+        "</div>" +
+        '<button id="ed-fp-preview" type="button" class="fp-preview' + (advancedOpen ? " open" : "") + '" aria-expanded="' + (advancedOpen ? "true" : "false") + '" title="Расширенные параметры">' +
+          '<span class="fp-preview-text">' + iconHtml(fp.target_browser, 14) + '<span id="ed-fp-summary">' + esc(fpSummaryText(fp)) + "</span></span>" +
+          '<span class="fp-preview-meta"><span id="ed-fp-locale" class="mono">' + esc(fp.locale) + '</span><span class="disclosure-chevron">' + iconHtml("chevron", 14) + "</span></span>" +
+        "</button>" +
       "</div>" +
       '<div id="ed-proxy-section" class="form-section">' +
         '<div class="section-label-row"><span class="section-label">Прокси</span></div>' +
@@ -117,6 +110,7 @@
       "</div>" +
       renderAdvanced();
 
+    formEl.scrollTop = prevScroll;
     bindFormEvents();
   }
 
@@ -155,15 +149,11 @@
     const fp = draft.fingerprint;
     const c = state.catalogs;
     const scrId = matchScreenPresetId(c.screen_presets, fp.screen);
-    return '<div class="disclosure' + (advancedOpen ? " open" : "") + '">' +
+    return '<div id="ed-advanced" class="disclosure' + (advancedOpen ? " open" : "") + '">' +
       '<button id="ed-adv-toggle" class="disclosure-toggle" type="button"><span class="disclosure-toggle-left">' + iconHtml("sliders", 14) + '<span>Расширенные параметры</span></span><span class="disclosure-chevron">' + iconHtml("chevron", 15) + "</span></button>" +
       '<div class="disclosure-body' + (advancedOpen ? "" : " hidden") + '">' +
         '<div class="field-grid-2">' +
           '<label class="field"><span class="field-label">Экран</span><select id="ed-screen" class="select select-full">' + buildSelectOpts(c.screen_presets, scrId, fp.screen ? fp.screen.width + "×" + fp.screen.height : null) + "</select></label>" +
-          '<label class="field"><span class="field-label">Часовой пояс</span><select id="ed-tz" class="select select-full">' + buildSelectOpts(c.timezone_presets, fp.timezone) + "</select></label>" +
-        "</div>" +
-        '<div class="field-grid-2">' +
-          '<label class="field"><span class="field-label">Язык</span><select id="ed-locale" class="select select-full">' + buildSelectOpts(c.locale_presets, fp.locale) + "</select></label>" +
           '<label class="field"><span class="field-label">WebRTC</span><select id="ed-webrtc" class="select select-full">' + buildSelectOpts(c.webrtc_modes, fp.webrtc) + "</select></label>" +
         "</div>" +
         '<div class="field-grid-2">' +
@@ -181,32 +171,46 @@
     if (el("ed-tags")) draft.tags = el("ed-tags").value.split(",").map((t) => t.trim()).filter(Boolean);
     if (el("ed-notes")) draft.notes = el("ed-notes").value;
 
-    if (proxyMode === "direct") {
-      draft.proxy = Object.assign({}, DIRECT);
-    } else if (proxyMode === "saved") {
+    if (proxyMode === "direct") draft.proxy = Object.assign({}, DIRECT);
+    else if (proxyMode === "saved") {
       const preset = state.proxies.find((p) => p.id === selectedPresetId);
       draft.proxy = preset ? Object.assign({}, preset.config) : Object.assign({}, DIRECT);
     } else if (el("ed-proxy-host")) {
-      draft.proxy = {
-        protocol: el("ed-proxy-proto").value, host: el("ed-proxy-host").value.trim(),
-        port: Number(el("ed-proxy-port").value || 0), username: el("ed-proxy-user").value.trim() || null,
-        password: el("ed-proxy-pass").value || null, tls_mitm: true,
-      };
+      draft.proxy = { protocol: el("ed-proxy-proto").value, host: el("ed-proxy-host").value.trim(), port: Number(el("ed-proxy-port").value || 0), username: el("ed-proxy-user").value.trim() || null, password: el("ed-proxy-pass").value || null, tls_mitm: true };
     }
-
     if (el("ed-screen")) {
       const sp = (state.catalogs.screen_presets || []).find((s) => s.id === el("ed-screen").value);
       if (sp) draft.fingerprint.screen = { width: sp.width, height: sp.height, avail_width: sp.avail_width, avail_height: sp.avail_height, color_depth: sp.color_depth, pixel_ratio: sp.pixel_ratio };
     }
-    if (el("ed-tz")) draft.fingerprint.timezone = el("ed-tz").value;
-    if (el("ed-locale")) {
-      draft.fingerprint.locale = el("ed-locale").value;
-      const lp = (state.catalogs.locale_presets || []).find((l) => l.id === el("ed-locale").value);
-      if (lp && lp.accept_language) draft.fingerprint.accept_language = lp.accept_language;
-    }
+    if (el("ed-timezone")) draft.fingerprint.timezone = el("ed-timezone").value;
+    if (el("ed-locale")) applyLocale(el("ed-locale").value);
     if (el("ed-webrtc")) draft.fingerprint.webrtc = el("ed-webrtc").value;
     if (el("ed-canvas")) draft.fingerprint.canvas_noise = el("ed-canvas").checked ? "Deterministic" : "Off";
     if (el("ed-audio")) draft.fingerprint.audio_noise = el("ed-audio").checked ? "Deterministic" : "Off";
+  }
+
+  function applyLocale(locale) {
+    draft.fingerprint.locale = locale;
+    const lp = (state.catalogs.locale_presets || []).find((l) => l.id === locale);
+    if (lp && lp.accept_language) draft.fingerprint.accept_language = lp.accept_language;
+  }
+
+  function toggleAdvanced() {
+    syncDraftFromDom(); advancedOpen = !advancedOpen; renderForm();
+    if (advancedOpen && el("ed-advanced")) el("ed-advanced").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  function openTimezoneMap() {
+    if (!window.MimicTzMap || !draft) return;
+    syncDraftFromDom();
+    window.MimicTzMap.open({
+      timezone: draft.fingerprint.timezone, locale: draft.fingerprint.locale,
+      onSelect: ({ timezone, locale }) => {
+        if (timezone) draft.fingerprint.timezone = timezone;
+        if (locale) applyLocale(locale);
+        renderForm();
+      },
+    });
   }
 
   function bindFormEvents() {
@@ -224,16 +228,15 @@
     }));
 
     if (el("ed-regen")) el("ed-regen").addEventListener("click", () => selectEnv(draft.fingerprint.target_browser, draft.fingerprint.target_os));
-    if (el("ed-adv-toggle")) el("ed-adv-toggle").addEventListener("click", () => { syncDraftFromDom(); advancedOpen = !advancedOpen; renderForm(); });
+    if (el("ed-tz-map")) el("ed-tz-map").addEventListener("click", openTimezoneMap);
+    ["ed-locale", "ed-timezone", "ed-screen"].forEach((id) => { if (el(id)) el(id).addEventListener("change", () => { syncDraftFromDom(); updateFpPreview(); }); });
+    ["ed-adv-toggle", "ed-fp-preview"].forEach((id) => { if (el(id)) el(id).addEventListener("click", toggleAdvanced); });
     if (el("ed-proxy-preset")) el("ed-proxy-preset").addEventListener("change", () => { selectedPresetId = el("ed-proxy-preset").value; proxyCheckState = null; syncDraftFromDom(); renderForm(); });
     if (el("ed-proxy-paste")) el("ed-proxy-paste").addEventListener("input", () => {
       const parsed = parseProxyLocal(el("ed-proxy-paste").value, el("ed-proxy-proto").value);
       if (!parsed) return;
-      el("ed-proxy-proto").value = parsed.protocol;
-      el("ed-proxy-host").value = parsed.host;
-      el("ed-proxy-port").value = String(parsed.port);
-      el("ed-proxy-user").value = parsed.username || "";
-      el("ed-proxy-pass").value = parsed.password || "";
+      el("ed-proxy-proto").value = parsed.protocol; el("ed-proxy-host").value = parsed.host; el("ed-proxy-port").value = String(parsed.port);
+      el("ed-proxy-user").value = parsed.username || ""; el("ed-proxy-pass").value = parsed.password || "";
       proxyCheckState = null;
     });
     if (el("ed-check-proxy")) el("ed-check-proxy").addEventListener("click", handleCheckProxy);
@@ -266,14 +269,12 @@
   }
 
   async function handleSubmit(ev) {
-    ev.preventDefault();
-    syncDraftFromDom();
+    ev.preventDefault(); syncDraftFromDom();
     if (!draft.name) draft.name = draft.fingerprint.target_browser + " " + osLabel(draft.fingerprint.target_os) + " #" + (state.totalAll + 1);
     if (proxyMode === "saved" && !selectedPresetId) { showError("Выберите прокси из списка или переключите режим на «Без прокси»"); return; }
     if (proxyMode === "manual" && (!draft.proxy.host || !draft.proxy.port)) { showError("Укажите хост и порт прокси"); return; }
     try {
-      await invoke("save_profile", { profile: draft });
-      close();
+      await invoke("save_profile", { profile: draft }); close();
       showToast(isEditing ? "Профиль обновлён" : "Профиль создан", "ok");
       if (onSaved) await onSaved();
     } catch (err) { showError(err.message); }

@@ -1,4 +1,5 @@
 pub mod catalogs;
+mod catalogs_geo;
 pub mod headers;
 pub mod paths;
 pub mod presets;
