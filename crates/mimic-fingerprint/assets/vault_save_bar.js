@@ -79,6 +79,7 @@
     scopeRow.appendChild(btnGlobal);
     bar.appendChild(scopeRow);
 
+    const isOffline = info.vaultState === "offline";
     let masterInput = null;
     if (info.vaultState === "locked" || info.vaultState === "missing") {
       masterInput = document.createElement("input");
@@ -94,6 +95,9 @@
 
     const errLine = document.createElement("div");
     errLine.className = "err";
+    if (isOffline) {
+      errLine.textContent = "Хранилище недоступно. Проверьте, что Mimic запущен.";
+    }
     bar.appendChild(errLine);
 
     const actions = document.createElement("div");
@@ -108,9 +112,16 @@
       callbacks.onDismiss();
     });
 
+    const retryBtn = document.createElement("button");
+    retryBtn.type = "button";
+    retryBtn.className = isOffline ? "btn btn-primary" : "btn";
+    retryBtn.textContent = "Повторить";
+    retryBtn.style.display = isOffline ? "" : "none";
+
     const save = document.createElement("button");
     save.type = "button";
-    save.className = "btn btn-primary";
+    save.className = isOffline ? "btn" : "btn btn-primary";
+    save.style.display = isOffline ? "none" : "";
     const defaultLabel =
       info.vaultState === "missing"
         ? "Создать и сохранить"
@@ -120,6 +131,22 @@
             ? "Обновить"
             : "Сохранить";
     save.textContent = defaultLabel;
+
+    retryBtn.addEventListener("click", async () => {
+      if (!callbacks.onRetry) return;
+      retryBtn.disabled = true;
+      retryBtn.textContent = "Подключение...";
+      errLine.textContent = "";
+      const res = await callbacks.onRetry({
+        username: userInput.value.trim(),
+        password: passInput.value,
+      });
+      if (!res || !res.ok) {
+        retryBtn.disabled = false;
+        retryBtn.textContent = "Повторить";
+        errLine.textContent = "Хранилище недоступно. Проверьте, что Mimic запущен.";
+      }
+    });
 
     save.addEventListener("click", async () => {
       const masterPassword = masterInput ? masterInput.value : "";
@@ -143,14 +170,23 @@
       } else {
         save.disabled = false;
         save.textContent = defaultLabel;
-        errLine.textContent =
-          res && res.error === "invalid_password"
-            ? "Неверный мастер-пароль"
-            : "Не удалось сохранить пароль";
+        if (res && (res.error === "bridge_unreachable" || res.unreachable)) {
+          errLine.textContent = "Хранилище недоступно. Проверьте, что Mimic запущен.";
+          save.className = "btn";
+          save.style.display = "none";
+          retryBtn.className = "btn btn-primary";
+          retryBtn.style.display = "";
+        } else {
+          errLine.textContent =
+            res && res.error === "invalid_password"
+              ? "Неверный мастер-пароль"
+              : "Не удалось сохранить пароль";
+        }
       }
     });
 
     actions.appendChild(dismiss);
+    actions.appendChild(retryBtn);
     actions.appendChild(save);
     bar.appendChild(actions);
     shadow.appendChild(bar);

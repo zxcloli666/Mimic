@@ -56,7 +56,30 @@
     head.appendChild(headHost);
     menu.appendChild(head);
 
-    if (!state.unlocked) {
+    if (state.offline) {
+      const box = document.createElement("div");
+      box.className = "unlock-box";
+      const hint = document.createElement("div");
+      hint.className = "sub";
+      hint.textContent = "Хранилище недоступно. Проверьте, что Mimic запущен.";
+      const retryBtn = document.createElement("button");
+      retryBtn.type = "button";
+      retryBtn.className = "btn btn-primary";
+      retryBtn.textContent = "Повторить";
+      retryBtn.addEventListener("click", async () => {
+        if (!callbacks.onRetry) return;
+        retryBtn.disabled = true;
+        retryBtn.textContent = "Подключение...";
+        const ok = await callbacks.onRetry();
+        if (!ok) {
+          retryBtn.disabled = false;
+          retryBtn.textContent = "Повторить";
+        }
+      });
+      box.appendChild(hint);
+      box.appendChild(retryBtn);
+      menu.appendChild(box);
+    } else if (!state.unlocked) {
       const box = document.createElement("div");
       box.className = "unlock-box";
       const hint = document.createElement("div");
@@ -153,7 +176,7 @@
       }
     }
 
-    if (state.isPasswordField && callbacks.onGenerate) {
+    if (!state.offline && state.isPasswordField && callbacks.onGenerate) {
       const sep = document.createElement("div");
       sep.className = "sep";
       menu.appendChild(sep);

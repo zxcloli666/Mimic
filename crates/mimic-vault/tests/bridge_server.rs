@@ -151,3 +151,44 @@ async fn vault_bridge_enforces_token_and_serves_endpoints() {
 
     server.shutdown();
 }
+
+#[tokio::test]
+async fn bridge_start_and_restart_syncs_vault_bridge_json_across_profile_extensions() {
+    let dir = TempDir::new().unwrap();
+    let ext1 = dir.path().join("profiles/prof-a/extension");
+    let ext2 = dir.path().join("profiles/prof-b/extension");
+    std::fs::create_dir_all(&ext1).unwrap();
+    std::fs::create_dir_all(&ext2).unwrap();
+
+    let vault_dir = dir.path().join("vault");
+    let mgr = VaultManager::new(vault_dir.join("mimic.kdbx"));
+
+    let mut srv1 = VaultBridgeServer::start(mgr.clone()).await.unwrap();
+    let url1 = srv1.base_url().to_string();
+    let tok1 = srv1.token().to_string();
+
+    for ext in [&ext1, &ext2] {
+        let cfg: Value = serde_json::from_str(
+            &std::fs::read_to_string(ext.join("vault_bridge.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(cfg["base_url"], url1);
+        assert_eq!(cfg["token"], tok1);
+    }
+
+    srv1.shutdown();
+    let mut srv2 = VaultBridgeServer::start(mgr.clone()).await.unwrap();
+    assert_ne!(srv2.token(), tok1);
+    let url2 = srv2.base_url().to_string();
+    let tok2 = srv2.token().to_string();
+
+    for ext in [&ext1, &ext2] {
+        let cfg: Value = serde_json::from_str(
+            &std::fs::read_to_string(ext.join("vault_bridge.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(cfg["base_url"], url2);
+        assert_eq!(cfg["token"], tok2);
+    }
+    srv2.shutdown();
+}

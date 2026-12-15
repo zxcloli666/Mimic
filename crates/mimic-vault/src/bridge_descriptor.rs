@@ -5,12 +5,59 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub const BRIDGE_DESCRIPTOR_FILE: &str = "bridge.json";
+pub const VAULT_BRIDGE_CONFIG_FILE: &str = "vault_bridge.json";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LiveBridgeEndpoint {
     pub base_url: String,
     pub token: String,
     pub pid: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct ExtensionBridgeConfig {
+    base_url: String,
+    token: String,
+}
+
+pub fn sync_vault_bridge_to_extensions(
+    data_root: &Path,
+    base_url: &str,
+    token: &str,
+) -> Result<usize, VaultError> {
+    let profiles_dir = data_root.join("profiles");
+    if !profiles_dir.is_dir() {
+        return Ok(0);
+    }
+    let cfg = ExtensionBridgeConfig {
+        base_url: base_url.trim().trim_end_matches('/').to_string(),
+        token: token.trim().to_string(),
+    };
+    let payload = serde_json::to_vec_pretty(&cfg)
+        .map_err(|e| VaultError::Validation(format!("serialize extension bridge config: {e}")))?;
+
+    let mut synced = 0usize;
+    let entries = fs::read_dir(&profiles_dir)?;
+    for entry in entries.flatten() {
+        let ext_dir = entry.path().join("extension");
+        if ext_dir.is_dir() {
+            write_atomic_private(&ext_dir.join(VAULT_BRIDGE_CONFIG_FILE), &payload)?;
+            synced += 1;
+        }
+    }
+    Ok(synced)
+}
+
+pub(crate) fn data_root_for_vault(vault_path: &Path) -> Option<PathBuf> {
+    let vault_dir = vault_path.parent()?;
+    if vault_dir.file_name().and_then(|n| n.to_str()) != Some("vault") {
+        return None;
+    }
+    let root = vault_dir.parent()?;
+    if root.as_os_str().is_empty() {
+        return None;
+    }
+    Some(root.to_path_buf())
 }
 
 pub(crate) fn descriptor_path_for_vault(vault_path: &Path) -> Option<PathBuf> {

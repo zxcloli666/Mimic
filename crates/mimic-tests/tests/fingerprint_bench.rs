@@ -112,7 +112,7 @@ async fn profiles_bundles_launch_specs_headers_and_js_vm_bench() {
         assert!(cr_spec.env.iter().any(|(k, v)| k == "TZ" && v == &profile.fingerprint.timezone));
         assert!(cr_spec.args.contains(&format!("--user-data-dir={}", paths.browser_data_dir.display())));
         assert!(cr_spec.args.contains(&"--proxy-server=http://127.0.0.1:41111".to_string()));
-        assert!(cr_spec.args.contains(&"--proxy-bypass-list=<-loopback>".to_string()));
+        assert!(cr_spec.args.contains(&"--proxy-bypass-list=127.0.0.1;localhost;[::1]".to_string()));
         assert!(cr_spec.args.contains(&"--hide-crash-restore-bubble".to_string()));
         assert!(cr_spec.args.contains(&"--disable-session-crashed-bubble".to_string()));
         assert!(!cr_spec.args.iter().any(|a| a.starts_with("--ignore-certificate-errors")));

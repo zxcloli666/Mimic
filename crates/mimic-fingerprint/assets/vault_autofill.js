@@ -46,28 +46,34 @@
     knownFilled.add(credKey(location.hostname, entry.username || "", entry.password || ""));
   }
 
-  async function openDropdown(anchor, forceReopen = false) {
-    if (!forceReopen && activeAnchor === anchor && ui.isDropdownOpen()) return;
+  async function openDropdown(anchor, forceReopen = false, reconnect = false) {
+    if (!forceReopen && activeAnchor === anchor && ui.isDropdownOpen()) return false;
     activeAnchor = anchor;
+    if (reconnect) {
+      await sendMessage({ type: "vault_reconnect" });
+    }
     const res = await sendMessage({ type: "vault_match", url: location.href });
-    if (!res || !res.ok || activeAnchor !== anchor) return;
+    if (activeAnchor !== anchor) return false;
 
     const rect = anchor.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return;
+    if (rect.width === 0 || rect.height === 0) return false;
 
+    const offline = !res || !res.ok;
     const isPw = dom.isPasswordInput(anchor);
     const pwInput = dom.findPasswordFor(anchor);
 
     ui.renderDropdown(
       rect,
       {
-        exists: Boolean(res.exists),
-        unlocked: Boolean(res.unlocked),
-        entries: Array.isArray(res.entries) ? res.entries : [],
+        offline,
+        exists: Boolean(res && res.exists),
+        unlocked: Boolean(res && res.unlocked),
+        entries: res && Array.isArray(res.entries) ? res.entries : [],
         host: location.hostname,
         isPasswordField: isPw,
       },
       {
+        onRetry: () => openDropdown(anchor, true, true),
         onUnlock: async (masterPassword, shouldCreate) => {
           const authRes = await sendMessage({
             type: shouldCreate ? "vault_create" : "vault_unlock",
@@ -91,9 +97,7 @@
                 if (!gen || !gen.ok || !gen.password) return;
                 dom.setNativeValue(pwInput, gen.password);
                 for (const other of dom.queryAllDeep(dom.getScope(pwInput), 'input[type="password"]')) {
-                  if (other !== pwInput && !other.value && dom.isVisible(other)) {
-                    dom.setNativeValue(other, gen.password);
-                  }
+                  if (other !== pwInput && !other.value && dom.isVisible(other)) dom.setNativeValue(other, gen.password);
                 }
                 dirtyPasswords.set(pwInput, true);
                 ui.closeDropdown();
@@ -102,6 +106,27 @@
             : null,
       }
     );
+    return !offline;
+  }
+
+  async function retryPendingSave(pending, username, password) {
+    const st = await sendMessage({ type: "vault_reconnect" });
+    if (!st || !st.ok) return { ok: false, error: "bridge_unreachable" };
+    const matched = await sendMessage({ type: "vault_match", url: pending.url || location.href });
+    if (!matched || !matched.ok) return { ok: false, error: "bridge_unreachable" };
+    const nextPending = { ...pending, username, password };
+    if (matched.unlocked) {
+      const entries = Array.isArray(matched.entries) ? matched.entries : [];
+      const same = entries.find((e) => (e.username || "") === username && username.length > 0);
+      nextPending.vaultState = "unlocked";
+      nextPending.mode = same ? "update" : "save";
+      nextPending.existingId = same ? same.id || "" : "";
+    } else {
+      nextPending.vaultState = matched.exists ? "locked" : "missing";
+    }
+    openSaveKey = "";
+    showSavePrompt(nextPending);
+    return { ok: true };
   }
 
   function showSavePrompt(pending) {
@@ -109,9 +134,7 @@
     const key = credKey(pending.host || location.hostname, pending.username || "", pending.password);
     if (dismissedKeys.has(key) || knownFilled.has(key)) return;
     const renderKey = `${key}\u0000${pending.mode || ""}\u0000${pending.vaultState || ""}`;
-    if (openSaveKey === renderKey && document.querySelector('[data-mimic-vault-ui="save-bar"]')) {
-      return;
-    }
+    if (openSaveKey === renderKey && document.querySelector('[data-mimic-vault-ui="save-bar"]')) return;
     openSaveKey = renderKey;
 
     ui.renderSaveBar(pending, {
@@ -120,6 +143,7 @@
         dismissedKeys.add(key);
         void sendMessage({ type: "dismiss_pending_save" });
       },
+      onRetry: ({ username, password }) => retryPendingSave(pending, username, password),
       onSave: async ({ username, password, scope, masterPassword, createVault }) => {
         if (masterPassword) {
           const auth = await sendMessage({
@@ -152,12 +176,10 @@
     if (!force && offeredPasswords.get(pwInput) === password) return;
     const host = location.hostname;
     if (!host) return;
-
     const userInput = dom.findUsernameFor(pwInput);
     const username = userInput ? userInput.value.trim() : "";
     const key = credKey(host, username, password);
     if (dismissedKeys.has(key) || knownFilled.has(key)) return;
-
     offeredPasswords.set(pwInput, password);
     const res = await sendMessage({
       type: "capture_credentials",
@@ -167,18 +189,13 @@
       username,
       password,
     });
-    if (res && res.ok && res.action === "prompt" && res.pending) {
-      showSavePrompt(res.pending);
-    }
+    if (res && res.ok && res.action === "prompt" && res.pending) showSavePrompt(res.pending);
   }
 
   function scheduleKeySync() {
     if (syncTimer) clearTimeout(syncTimer);
     syncTimer = setTimeout(() => {
-      ui.syncKeyButtons(dom.findAllAuthInputs(), (input) => {
-        input.focus();
-        void openDropdown(input, true);
-      });
+      ui.syncKeyButtons(dom.findAllAuthInputs(), (input) => { input.focus(); void openDropdown(input, true); });
     }, 90);
   }
 
@@ -193,9 +210,7 @@
       const val = target.value.trim();
       if (userRememberTimer) clearTimeout(userRememberTimer);
       userRememberTimer = setTimeout(() => {
-        if (location.origin) {
-          void sendMessage({ type: "remember_username", origin: location.origin, username: val });
-        }
+        if (location.origin) void sendMessage({ type: "remember_username", origin: location.origin, username: val });
       }, 150);
     }
   }
@@ -206,14 +221,11 @@
     if (u) void sendMessage({ type: "remember_username", origin: location.origin, username: u.value.trim() });
   }
 
-  document.addEventListener("focusin", (event) => {
-    const target = dom.getEventTarget(event);
-    if (dom.isAuthInput(target)) void openDropdown(target);
-  }, true);
-  document.addEventListener("click", (event) => {
-    const target = dom.getEventTarget(event);
-    if (dom.isAuthInput(target)) return void openDropdown(target);
-    const submitBtn = dom.findSubmitControl(target);
+  document.addEventListener("focusin", (e) => { const t = dom.getEventTarget(e); if (dom.isAuthInput(t)) void openDropdown(t); }, true);
+  document.addEventListener("click", (e) => {
+    const t = dom.getEventTarget(e);
+    if (dom.isAuthInput(t)) return void openDropdown(t);
+    const submitBtn = dom.findSubmitControl(t);
     if (!submitBtn) return;
     rememberVisibleUsername();
     const pw = dom.findFilledPasswordNear(submitBtn);
@@ -221,29 +233,24 @@
   }, true);
   document.addEventListener("input", handleInputChange, true);
   document.addEventListener("change", handleInputChange, true);
-
-  document.addEventListener("submit", (event) => {
-    const target = dom.getEventTarget(event);
-    if (!(target instanceof HTMLFormElement)) return;
+  document.addEventListener("submit", (e) => {
+    const t = dom.getEventTarget(e);
+    if (!(t instanceof HTMLFormElement)) return;
     rememberVisibleUsername();
-    const pw = dom.queryAllDeep(target, 'input[type="password"]').find((el) => el.value);
+    const pw = dom.queryAllDeep(t, 'input[type="password"]').find((el) => el.value);
     if (pw) void capturePassword(pw);
   }, true);
-
-  document.addEventListener("keydown", (event) => {
-    const target = dom.getEventTarget(event);
-    if (event.key === "Escape") {
-      activeAnchor = null;
-      ui.closeDropdown();
-    } else if (event.key === "Enter") {
+  document.addEventListener("keydown", (e) => {
+    const t = dom.getEventTarget(e);
+    if (e.key === "Escape") { activeAnchor = null; ui.closeDropdown(); }
+    else if (e.key === "Enter") {
       rememberVisibleUsername();
-      if (dom.isPasswordInput(target) && target.value) void capturePassword(target);
+      if (dom.isPasswordInput(t) && t.value) void capturePassword(t);
     }
   }, true);
-
-  document.addEventListener("mousedown", (event) => {
-    const target = dom.getEventTarget(event);
-    if (target === activeAnchor || ui.containsTarget(target)) return;
+  document.addEventListener("mousedown", (e) => {
+    const t = dom.getEventTarget(e);
+    if (t === activeAnchor || ui.containsTarget(t)) return;
     activeAnchor = null;
     ui.closeDropdown();
   });
@@ -271,30 +278,22 @@
     }
     if (msg.type === "fill_credentials") {
       const inputs = dom.findAllAuthInputs();
-    const target =
-      (activeAnchor && dom.isVisible(activeAnchor) && activeAnchor) ||
-      inputs.find((el) => dom.isPasswordInput(el)) ||
-      inputs[0] ||
-      null;
-    if (!target) {
-      sendResponse({ ok: false, error: "no_login_fields" });
+      const target = (activeAnchor && dom.isVisible(activeAnchor) && activeAnchor) ||
+        inputs.find((el) => dom.isPasswordInput(el)) || inputs[0] || null;
+      if (!target) { sendResponse({ ok: false, error: "no_login_fields" }); return false; }
+      fillEntryInto(target, {
+        username: typeof msg.username === "string" ? msg.username : "",
+        password: typeof msg.password === "string" ? msg.password : "",
+      });
+      ui.closeDropdown();
+      sendResponse({ ok: true });
       return false;
-    }
-    fillEntryInto(target, {
-      username: typeof msg.username === "string" ? msg.username : "",
-      password: typeof msg.password === "string" ? msg.password : "",
-    });
-    ui.closeDropdown();
-    sendResponse({ ok: true });
-    return false;
     }
     return false;
   });
 
   scheduleKeySync();
   if (window === window.top) {
-    sendMessage({ type: "check_pending_save" }).then((res) => {
-      if (res && res.ok && res.pending) showSavePrompt(res.pending);
-    });
+    sendMessage({ type: "check_pending_save" }).then((res) => { if (res && res.ok && res.pending) showSavePrompt(res.pending); });
   }
 })();

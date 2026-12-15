@@ -1,12 +1,12 @@
 use crate::FingerprintError;
 use crate::chromium_newtab::generate_newtab_assets;
 use crate::chromium_rules::generate_dnr_rules_json;
-use crate::chromium_vault::{VAULT_EXTENSION_FILES, generate_vault_extension_assets};
+use crate::chromium_vault::{VAULT_BRIDGE_CONFIG_FILE, generate_vault_extension_assets};
 use crate::js_generator::generate_fingerprint_script;
 use mimic_core::{FingerprintSpec, ProfilePaths};
 use serde::Serialize;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Serialize)]
 struct ChromiumManifest {
@@ -78,26 +78,21 @@ pub fn write_chromium_bundle_with_vault(
 ) -> Result<PathBuf, FingerprintError> {
     fs::create_dir_all(&paths.extension_dir)?;
 
-    let vault_cfg = vault.filter(|(url, tok)| !url.trim().is_empty() && !tok.trim().is_empty());
+    let (bridge_url, token) = vault
+        .filter(|(url, tok)| !url.trim().is_empty() && !tok.trim().is_empty())
+        .unwrap_or(("", ""));
 
-    let mut content_scripts = vec![ChromiumContentScript {
-        matches: vec!["<all_urls>"],
-        js: vec!["fingerprint.js"],
-        run_at: "document_start",
-        all_frames: true,
-        match_about_blank: true,
-        match_origin_as_fallback: true,
-        world: "MAIN",
-    }];
-
-    let mut permissions = vec![
-        "declarativeNetRequest",
-        "declarativeNetRequestWithHostAccess",
-    ];
-
-    let (action, background) = if vault_cfg.is_some() {
-        permissions.extend(["tabs", "activeTab", "storage"]);
-        content_scripts.push(ChromiumContentScript {
+    let content_scripts = vec![
+        ChromiumContentScript {
+            matches: vec!["<all_urls>"],
+            js: vec!["fingerprint.js"],
+            run_at: "document_start",
+            all_frames: true,
+            match_about_blank: true,
+            match_origin_as_fallback: true,
+            world: "MAIN",
+        },
+        ChromiumContentScript {
             matches: vec!["<all_urls>"],
             js: vec![
                 "vault_dom.js",
@@ -111,19 +106,24 @@ pub fn write_chromium_bundle_with_vault(
             match_about_blank: false,
             match_origin_as_fallback: false,
             world: "ISOLATED",
-        });
-        (
-            Some(ChromiumAction {
-                default_popup: "vault_popup.html",
-                default_title: "Mimic Пароли",
-            }),
-            Some(ChromiumBackground {
-                service_worker: "vault_bg.js",
-            }),
-        )
-    } else {
-        (None, None)
-    };
+        },
+    ];
+
+    let permissions = vec![
+        "declarativeNetRequest",
+        "declarativeNetRequestWithHostAccess",
+        "tabs",
+        "activeTab",
+        "storage",
+    ];
+
+    let action = Some(ChromiumAction {
+        default_popup: "vault_popup.html",
+        default_title: "Mimic Пароли",
+    });
+    let background = Some(ChromiumBackground {
+        service_worker: "vault_bg.js",
+    });
 
     let manifest = ChromiumManifest {
         manifest_version: 3,
@@ -160,23 +160,31 @@ pub fn write_chromium_bundle_with_vault(
     fs::write(paths.extension_dir.join("newtab.css"), newtab.css)?;
     fs::write(paths.extension_dir.join("newtab.js"), newtab.js)?;
 
-    if let Some((bridge_url, token)) = vault_cfg {
-        let vault_assets = generate_vault_extension_assets(profile_id, bridge_url, token);
-        fs::write(paths.extension_dir.join("vault_bg_store.js"), vault_assets.background_store_js)?;
-        fs::write(paths.extension_dir.join("vault_bg.js"), vault_assets.background_js)?;
-        fs::write(paths.extension_dir.join("vault_dom.js"), vault_assets.dom_js)?;
-        fs::write(paths.extension_dir.join("vault_ui_styles.js"), vault_assets.ui_styles_js)?;
-        fs::write(paths.extension_dir.join("vault_ui.js"), vault_assets.ui_js)?;
-        fs::write(paths.extension_dir.join("vault_save_bar.js"), vault_assets.save_bar_js)?;
-        fs::write(paths.extension_dir.join("vault_autofill.js"), vault_assets.autofill_js)?;
-        fs::write(paths.extension_dir.join("vault_popup.html"), vault_assets.popup_html)?;
-        fs::write(paths.extension_dir.join("vault_popup.css"), vault_assets.popup_css)?;
-        fs::write(paths.extension_dir.join("vault_popup.js"), vault_assets.popup_js)?;
-    } else {
-        for stale in VAULT_EXTENSION_FILES {
-            let _ = fs::remove_file(paths.extension_dir.join(stale));
-        }
-    }
+    let vault_assets = generate_vault_extension_assets(profile_id, bridge_url, token);
+    write_private_file(
+        &paths.extension_dir.join(VAULT_BRIDGE_CONFIG_FILE),
+        vault_assets.bridge_config_json.as_bytes(),
+    )?;
+    fs::write(paths.extension_dir.join("vault_bg_store.js"), vault_assets.background_store_js)?;
+    fs::write(paths.extension_dir.join("vault_bg.js"), vault_assets.background_js)?;
+    fs::write(paths.extension_dir.join("vault_dom.js"), vault_assets.dom_js)?;
+    fs::write(paths.extension_dir.join("vault_ui_styles.js"), vault_assets.ui_styles_js)?;
+    fs::write(paths.extension_dir.join("vault_ui.js"), vault_assets.ui_js)?;
+    fs::write(paths.extension_dir.join("vault_save_bar.js"), vault_assets.save_bar_js)?;
+    fs::write(paths.extension_dir.join("vault_autofill.js"), vault_assets.autofill_js)?;
+    fs::write(paths.extension_dir.join("vault_popup.html"), vault_assets.popup_html)?;
+    fs::write(paths.extension_dir.join("vault_popup.css"), vault_assets.popup_css)?;
+    fs::write(paths.extension_dir.join("vault_popup.js"), vault_assets.popup_js)?;
 
     Ok(paths.extension_dir.clone())
+}
+
+fn write_private_file(path: &Path, content: &[u8]) -> Result<(), std::io::Error> {
+    fs::write(path, content)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
 }

@@ -46,11 +46,22 @@ fn write_chromium_bundle_with_vault_adds_isolated_autofill_worker_and_popup() {
         ])
     );
 
+    let bridge_cfg: Value = serde_json::from_str(
+        &fs::read_to_string(ext_dir.join("vault_bridge.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(bridge_cfg["base_url"], "http://127.0.0.1:45123");
+    assert_eq!(bridge_cfg["token"], "deadbeef01234567");
+
+    let bg_store = fs::read_to_string(ext_dir.join("vault_bg_store.js")).unwrap();
+    assert!(bg_store.contains("vault_bridge.json"));
+    assert!(bg_store.contains("X-Mimic-Vault-Token"));
+    assert!(bg_store.contains("no-store"));
+
     let bg = fs::read_to_string(ext_dir.join("vault_bg.js")).unwrap();
-    assert!(bg.contains("http://127.0.0.1:45123"));
-    assert!(bg.contains("deadbeef01234567"));
+    assert!(!bg.contains("deadbeef01234567"), "token must not be hardcoded in vault_bg.js");
     assert!(bg.contains("p-vault-1"));
-    assert!(bg.contains("X-Mimic-Vault-Token"));
+    assert!(bg.contains("vault_reconnect"));
     assert!(bg.contains("/v1/entries"));
     assert!(bg.contains("/v1/unlock"));
     assert!(bg.contains("/v1/create"));
@@ -80,10 +91,8 @@ fn write_chromium_bundle_with_vault_adds_isolated_autofill_worker_and_popup() {
                 String::from_utf8_lossy(&output.stderr)
             );
         }
-        if file != "vault_bg.js" {
-            let content = fs::read_to_string(&path).unwrap();
-            assert!(!content.contains("deadbeef01234567"), "token leaked into {file}");
-        }
+        let content = fs::read_to_string(&path).unwrap();
+        assert!(!content.contains("deadbeef01234567"), "token leaked into {file}");
     }
 
     let ui_styles = fs::read_to_string(ext_dir.join("vault_ui_styles.js")).unwrap();
@@ -93,21 +102,30 @@ fn write_chromium_bundle_with_vault_adds_isolated_autofill_worker_and_popup() {
     let ui = fs::read_to_string(ext_dir.join("vault_ui.js")).unwrap();
     assert!(ui.contains("Mimic Пароли"));
     assert!(ui.contains("Выбрать из всех паролей..."));
+    assert!(ui.contains("Повторить"));
 
     let save_bar = fs::read_to_string(ext_dir.join("vault_save_bar.js")).unwrap();
     assert!(save_bar.contains("Обновить пароль в Mimic?"));
     assert!(save_bar.contains("Сохранить пароль в Mimic?"));
+    assert!(save_bar.contains("Повторить"));
 
     let autofill = fs::read_to_string(ext_dir.join("vault_autofill.js")).unwrap();
     assert!(autofill.contains("vault_match"));
+    assert!(autofill.contains("vault_reconnect"));
     assert!(autofill.contains("vault_save"));
     assert!(autofill.contains("fill_credentials"));
     assert!(autofill.contains("check_pending_save"));
 
     let popup_html = fs::read_to_string(ext_dir.join("vault_popup.html")).unwrap();
     let popup_css = fs::read_to_string(ext_dir.join("vault_popup.css")).unwrap();
+    let popup_js = fs::read_to_string(ext_dir.join("vault_popup.js")).unwrap();
     assert!(popup_html.contains("vault_popup.js"));
     assert!(popup_html.contains("Mimic Пароли"));
+    assert!(popup_html.contains("retry-btn"));
+    assert!(popup_html.contains("refresh-btn"));
+    assert!(popup_html.contains("Повторить"));
+    assert!(popup_js.contains("vault_reconnect"));
+    assert!(popup_js.contains("Подключение..."));
     assert!(!popup_html.contains("http://"));
     assert!(!popup_html.contains("href=\"https://"));
     assert!(!popup_html.contains("src=\"https://"));
@@ -119,21 +137,13 @@ fn write_chromium_bundle_with_vault_adds_isolated_autofill_worker_and_popup() {
     write_chromium_bundle(&paths, &spec).unwrap();
     let manifest_no_vault: Value =
         serde_json::from_str(&fs::read_to_string(ext_dir.join("manifest.json")).unwrap()).unwrap();
-    assert!(manifest_no_vault.get("background").is_none());
-    assert!(manifest_no_vault.get("action").is_none());
-    assert_eq!(manifest_no_vault["content_scripts"].as_array().unwrap().len(), 1);
-    for stale in [
-        "vault_bg_store.js",
-        "vault_bg.js",
-        "vault_dom.js",
-        "vault_ui_styles.js",
-        "vault_ui.js",
-        "vault_save_bar.js",
-        "vault_autofill.js",
-        "vault_popup.html",
-        "vault_popup.css",
-        "vault_popup.js",
-    ] {
-        assert!(!ext_dir.join(stale).exists(), "stale {stale} was not cleaned up");
-    }
+    assert_eq!(manifest_no_vault["background"]["service_worker"], "vault_bg.js");
+    assert_eq!(manifest_no_vault["action"]["default_popup"], "vault_popup.html");
+    assert_eq!(manifest_no_vault["content_scripts"].as_array().unwrap().len(), 2);
+    let empty_cfg: Value = serde_json::from_str(
+        &fs::read_to_string(ext_dir.join("vault_bridge.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(empty_cfg["base_url"], "");
+    assert_eq!(empty_cfg["token"], "");
 }

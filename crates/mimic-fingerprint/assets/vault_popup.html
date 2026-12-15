@@ -17,7 +17,15 @@
         <div id="tab-host" class="hdr-sub"></div>
       </div>
     </div>
-    <button id="lock-btn" class="icon-btn hidden" type="button" title="Заблокировать хранилище">Закрыть</button>
+    <div class="hdr-actions">
+      <button id="refresh-btn" class="icon-btn icon-only" type="button" title="Обновить подключение" aria-label="Обновить подключение">
+        <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M16.5 10a6.5 6.5 0 1 1-1.7-4.4"/>
+          <path d="M16.5 3.5v3.2h-3.2"/>
+        </svg>
+      </button>
+      <button id="lock-btn" class="icon-btn hidden" type="button" title="Заблокировать хранилище">Закрыть</button>
+    </div>
   </header>
 
   <main id="auth-view" class="panel hidden">
@@ -80,7 +88,8 @@
 
   <main id="offline-view" class="panel hidden">
     <div class="section-title">Хранилище недоступно</div>
-    <p class="muted">Не удалось подключиться к локальному мосту Mimic Vault.</p>
+    <p class="muted">Не удалось подключиться к локальному мосту Mimic Vault. Проверьте, что Mimic запущен, и повторите подключение.</p>
+    <button id="retry-btn" class="btn btn-primary" type="button">Повторить</button>
   </main>
 
   <script src="vault_popup.js"></script>

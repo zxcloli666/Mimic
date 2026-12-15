@@ -82,7 +82,10 @@ fn write_chromium_bundle_creates_valid_mv3_main_world_extension() {
         manifest["permissions"],
         serde_json::json!([
             "declarativeNetRequest",
-            "declarativeNetRequestWithHostAccess"
+            "declarativeNetRequestWithHostAccess",
+            "tabs",
+            "activeTab",
+            "storage"
         ])
     );
     assert_eq!(manifest["host_permissions"], serde_json::json!(["<all_urls>"]));

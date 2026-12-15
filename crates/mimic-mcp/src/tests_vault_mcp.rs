@@ -265,3 +265,25 @@ fn key_combo_and_modifier_mapping() {
     assert_eq!(k3, "Enter");
     assert_eq!(t3.as_deref(), Some("\r"));
 }
+
+#[tokio::test]
+async fn ensure_vault_bridge_starts_and_syncs_extensions() {
+    let (dir, server) = make_server();
+    let ext_dir = dir.path().join("profiles/p-mcp/extension");
+    std::fs::create_dir_all(&ext_dir).unwrap();
+
+    let ep = server.context().ensure_vault_bridge().await.expect("bridge started");
+    assert!(ep.base_url.starts_with("http://127.0.0.1:"));
+    let cfg: Value = serde_json::from_str(
+        &std::fs::read_to_string(ext_dir.join("vault_bridge.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(cfg["base_url"], ep.base_url);
+    assert_eq!(cfg["token"], ep.token);
+
+    let ep2 = server.context().ensure_vault_bridge().await.expect("bridge reused");
+    assert_eq!(ep2, ep);
+
+    server.shutdown().await;
+    assert!(mimic_vault::VaultBridgeServer::read_live_endpoint(&dir.path().join("vault")).is_none());
+}

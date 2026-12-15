@@ -82,38 +82,59 @@ pub(crate) async fn handle_plain_http(
         .unwrap_or("/")
         .to_string();
 
-    normalizer.normalize(req.headers_mut());
+    let is_local_vault = is_loopback_host(&host)
+        && req
+            .headers()
+            .contains_key(HeaderName::from_static("x-mimic-vault-token"));
+
+    if !is_local_vault {
+        normalizer.normalize(req.headers_mut());
+    }
     req.headers_mut()
         .remove(HeaderName::from_static("proxy-connection"));
     req.headers_mut().remove(PROXY_AUTHORIZATION);
 
-    let upstream = match config.protocol {
-        ProxyProtocol::Direct | ProxyProtocol::Socks5 => {
-            let origin_uri = Uri::from_str(&path_and_query)
-                .map_err(|err| ProxyError::Http(format!("invalid origin uri: {err}")))?;
-            *req.uri_mut() = origin_uri;
-            if !req.headers().contains_key(HOST) {
-                let host_hdr = format_http_host(&host, port, had_explicit_port);
-                if let Ok(val) = HeaderValue::from_str(&host_hdr) {
-                    req.headers_mut().insert(HOST, val);
-                }
+    let upstream = if is_local_vault {
+        let origin_uri = Uri::from_str(&path_and_query)
+            .map_err(|err| ProxyError::Http(format!("invalid origin uri: {err}")))?;
+        *req.uri_mut() = origin_uri;
+        if !req.headers().contains_key(HOST) {
+            let host_hdr = format_http_host(&host, port, had_explicit_port);
+            if let Ok(val) = HeaderValue::from_str(&host_hdr) {
+                req.headers_mut().insert(HOST, val);
             }
-            connect_tunnel(config, &host, port, extra_roots).await?
         }
-        ProxyProtocol::Http | ProxyProtocol::Https => {
-            if req.uri().scheme().is_none() || req.uri().authority().is_none() {
-                let host_hdr = format_http_host(&host, port, had_explicit_port);
-                let abs = format!("http://{host_hdr}{path_and_query}");
-                let abs_uri = Uri::from_str(&abs)
-                    .map_err(|err| ProxyError::Http(format!("invalid absolute uri: {err}")))?;
-                *req.uri_mut() = abs_uri;
+        let direct = ProxyConfig::direct();
+        connect_tunnel(&direct, &host, port, extra_roots).await?
+    } else {
+        match config.protocol {
+            ProxyProtocol::Direct | ProxyProtocol::Socks5 => {
+                let origin_uri = Uri::from_str(&path_and_query)
+                    .map_err(|err| ProxyError::Http(format!("invalid origin uri: {err}")))?;
+                *req.uri_mut() = origin_uri;
+                if !req.headers().contains_key(HOST) {
+                    let host_hdr = format_http_host(&host, port, had_explicit_port);
+                    if let Ok(val) = HeaderValue::from_str(&host_hdr) {
+                        req.headers_mut().insert(HOST, val);
+                    }
+                }
+                connect_tunnel(config, &host, port, extra_roots).await?
             }
-            if let Some(auth) = proxy_basic_auth_header(config)
-                && let Ok(val) = HeaderValue::from_str(&auth)
-            {
-                req.headers_mut().insert(PROXY_AUTHORIZATION, val);
+            ProxyProtocol::Http | ProxyProtocol::Https => {
+                if req.uri().scheme().is_none() || req.uri().authority().is_none() {
+                    let host_hdr = format_http_host(&host, port, had_explicit_port);
+                    let abs = format!("http://{host_hdr}{path_and_query}");
+                    let abs_uri = Uri::from_str(&abs)
+                        .map_err(|err| ProxyError::Http(format!("invalid absolute uri: {err}")))?;
+                    *req.uri_mut() = abs_uri;
+                }
+                if let Some(auth) = proxy_basic_auth_header(config)
+                    && let Ok(val) = HeaderValue::from_str(&auth)
+                {
+                    req.headers_mut().insert(PROXY_AUTHORIZATION, val);
+                }
+                connect_http_proxy_channel(config, extra_roots).await?
             }
-            connect_http_proxy_channel(config, extra_roots).await?
         }
     };
 
@@ -186,6 +207,15 @@ fn extract_http_target(req: &Request<Incoming>) -> Result<(String, u16, bool), P
         .is_some();
     let (host, port) = parse_authority(host_hdr, Some(80))?;
     Ok((host, port, explicit))
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    let clean = strip_ipv6_brackets(host.trim());
+    clean.eq_ignore_ascii_case("localhost")
+        || clean
+            .parse::<std::net::IpAddr>()
+            .map(|ip| ip.is_loopback())
+            .unwrap_or(false)
 }
 
 fn format_http_host(host: &str, port: u16, explicit_port: bool) -> String {

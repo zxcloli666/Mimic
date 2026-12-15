@@ -9,7 +9,10 @@ use mimic_core::{FingerprintSpec, ProxyConfig, ProxyProtocol, TargetBrowser, Tar
 use mimic_fingerprint::HeaderProfile;
 use mimic_proxy::{ProfileProxyBridge, ProxyBridgeOptions, check_proxy_with_options};
 use mimic_tests::mock_proxies::{spawn_http_auth_server, spawn_https_auth_server};
-use mimic_tests::net_helpers::{build_tls_client_config, fetch_mitm_ca_cert, read_http_head};
+use mimic_tests::net_helpers::{
+    build_tls_client_config, fetch_mitm_ca_cert, read_http_head, send_plain_http_via_bridge,
+    spawn_http_echo_server,
+};
 use rcgen::{CertificateParams, KeyPair};
 use rustls::ServerConfig;
 use rustls_pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName};
@@ -226,4 +229,43 @@ async fn check_proxy_without_probe_rejects_http_and_https_407_without_secret_lea
     assert!(!res_https.ok, "expected HTTPS 407 failure: {}", res_https.message);
     assert!(res_https.message.contains("407"), "message: {}", res_https.message);
     assert!(!res_https.message.contains(secret_https));
+}
+
+#[tokio::test]
+async fn proxy_bridge_bypasses_upstream_for_loopback_vault_token_requests() {
+    let http_proxy = spawn_http_auth_server("user_http", "pass_http").await;
+    let echo_port = spawn_http_echo_server().await;
+    let fp = FingerprintSpec::preset(TargetBrowser::Chrome, TargetOs::MacOs, 19);
+
+    let cfg = ProxyConfig {
+        protocol: ProxyProtocol::Http,
+        host: "127.0.0.1".to_string(),
+        port: http_proxy.port,
+        username: Some("user_http".to_string()),
+        password: Some("pass_http".to_string()),
+        tls_mitm: false,
+    };
+    let bridge = ProfileProxyBridge::spawn(
+        cfg,
+        Arc::new(HeaderProfile::from_fingerprint(&fp)),
+        ProxyBridgeOptions::default(),
+    )
+    .await
+    .unwrap();
+
+    let (st, body) = send_plain_http_via_bridge(
+        bridge.local_port(),
+        echo_port,
+        "/v1/status",
+        &[("x-mimic-vault-token", "local-secret-token")],
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(body.contains("x-mimic-vault-token=local-secret-token"));
+    assert_eq!(
+        http_proxy.hits.load(Ordering::SeqCst),
+        0,
+        "local vault bridge call must never hit upstream proxy"
+    );
+    bridge.shutdown().await;
 }

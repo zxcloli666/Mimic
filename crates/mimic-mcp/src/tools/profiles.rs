@@ -237,9 +237,13 @@ pub async fn launch_profile(
     let paths = ProfilePaths::for_profile(&ctx.data_root, &id)?;
     ctx.cdp.clear_profile(id.as_str()).await;
 
+    let options = LaunchOptions {
+        enable_cdp: true,
+        vault_bridge: ctx.ensure_vault_bridge().await,
+    };
     let session = ctx
         .launch_manager
-        .attach_or_launch_profile(&profile, &paths, start_url, LaunchOptions::default())
+        .attach_or_launch_profile(&profile, &paths, start_url, options)
         .await?;
     if !session.attached {
         ctx.store.mark_launched(&id, session.started_at)?;

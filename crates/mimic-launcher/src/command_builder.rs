@@ -119,7 +119,7 @@ fn build_browser_args(
         format!("--disk-cache-dir={}", paths.cache_dir.display()),
         format!("--crash-dumps-dir={}", paths.sandbox_crashpad.display()),
         format!("--proxy-server=http://127.0.0.1:{proxy_port}"),
-        "--proxy-bypass-list=<-loopback>".to_string(),
+        "--proxy-bypass-list=127.0.0.1;localhost;[::1]".to_string(),
         format!("--load-extension={ext_dir}"),
     ];
 

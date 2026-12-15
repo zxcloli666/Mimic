@@ -18,7 +18,10 @@ mod storage;
 pub mod types;
 mod url_match;
 
-pub use bridge::{LiveBridgeEndpoint, VAULT_TOKEN_HEADER, VaultBridgeServer};
+pub use bridge::{
+    LiveBridgeEndpoint, VAULT_BRIDGE_CONFIG_FILE, VAULT_TOKEN_HEADER, VaultBridgeServer,
+    sync_vault_bridge_to_extensions,
+};
 pub use error::VaultError;
 pub use generator::generate_password;
 pub use kdbx_format::{KDBX_MAGIC, KDBX_VERSION_3_1};

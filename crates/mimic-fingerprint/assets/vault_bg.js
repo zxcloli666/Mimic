@@ -3,35 +3,18 @@ if (typeof importScripts === "function") {
 }
 
 (() => {
-  const cfg = globalThis.__MIMIC_VAULT_CFG || {
-    baseUrl: "",
-    token: "",
-    profileId: "",
-  };
+  const cfg = globalThis.__MIMIC_VAULT_CFG || { profileId: "" };
   const store = globalThis.__mimicVaultStore;
-  const BRIDGE_URL = cfg.baseUrl || "";
-  const BRIDGE_TOKEN = cfg.token || "";
   const PROFILE_ID = cfg.profileId || "";
+  const bridge = store.createBridgeClient(cfg);
   const inFlightCaptures = new Map();
 
-  async function bridgeRequest(path, method, body) {
-    const headers = { "X-Mimic-Vault-Token": BRIDGE_TOKEN };
-    const init = { method, headers };
-    if (body !== undefined) {
-      headers["Content-Type"] = "application/json";
-      init.body = JSON.stringify(body);
-    }
-    const res = await fetch(`${BRIDGE_URL}${path}`, init);
-    let data = {};
-    try {
-      data = await res.json();
-    } catch (_) {
-      data = {};
-    }
-    if (!res.ok) {
-      return { ok: false, status: res.status, error: data.error || "bridge_error", ...data };
-    }
-    return { ok: true, ...data };
+  function reloadBridgeConfig(force = false) {
+    return bridge.reloadConfig(force);
+  }
+
+  function bridgeRequest(path, method, body, allowRetry = true) {
+    return bridge.request(path, method, body, allowRetry);
   }
 
   function extractHost(rawUrl) {
@@ -68,15 +51,13 @@ if (typeof importScripts === "function") {
     if (!host) return { ok: true, action: "skip" };
 
     const matched = await bridgeRequest(buildMatchQuery(url), "GET");
-    if (!matched || !matched.ok) {
-      return { ok: false, action: "skip", error: "bridge_unreachable" };
-    }
-
     let mode = "save";
     let existingId = "";
     let vaultState = "unlocked";
 
-    if (matched.unlocked) {
+    if (!matched || !matched.ok) {
+      vaultState = "offline";
+    } else if (matched.unlocked) {
       const entries = Array.isArray(matched.entries) ? matched.entries : [];
       const exact = entries.find(
         (e) => (e.username || "") === username && (e.password || "") === password
@@ -120,7 +101,11 @@ if (typeof importScripts === "function") {
     if (!pending) return null;
 
     const matched = await bridgeRequest(buildMatchQuery(pending.url), "GET");
-    if (!matched || !matched.ok) return pending;
+    if (!matched || !matched.ok) {
+      pending.vaultState = "offline";
+      await store.setPending(tabId, pending);
+      return pending;
+    }
 
     if (matched.unlocked) {
       const entries = Array.isArray(matched.entries) ? matched.entries : [];
@@ -146,6 +131,12 @@ if (typeof importScripts === "function") {
 
   async function dispatchMessage(msg, senderTabId) {
     switch (msg.type) {
+      case "vault_reconnect":
+      case "reconnect": {
+        await reloadBridgeConfig(true);
+        const res = await bridgeRequest("/v1/status", "GET", undefined, false);
+        return { ...res, profileId: PROFILE_ID };
+      }
       case "vault_status": {
         const res = await bridgeRequest("/v1/status", "GET");
         return { ...res, profileId: PROFILE_ID };
@@ -255,4 +246,6 @@ if (typeof importScripts === "function") {
       void store.clearPending(tabId);
     });
   }
+
+  void reloadBridgeConfig(true);
 })();

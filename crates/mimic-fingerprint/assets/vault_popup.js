@@ -6,16 +6,13 @@
   let manualScope = "profile";
   let lastGenerated = "";
   let toastTimer = null;
+  let reconnecting = false;
 
   function sendBg(payload) {
     return new Promise((resolve) => {
       try {
         chrome.runtime.sendMessage(payload, (resp) => {
-          if (chrome.runtime.lastError || !resp) {
-            resolve(null);
-            return;
-          }
-          resolve(resp);
+          resolve(chrome.runtime.lastError || !resp ? null : resp);
         });
       } catch (_) {
         resolve(null);
@@ -69,6 +66,16 @@
     }
   }
 
+  function makeBtn(className, text, title, onClick) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = className;
+    btn.textContent = text;
+    if (title) btn.title = title;
+    btn.addEventListener("click", onClick);
+    return btn;
+  }
+
   function renderEntries(container, entries, emptyText) {
     container.textContent = "";
     if (!entries || entries.length === 0) {
@@ -81,7 +88,6 @@
     for (const entry of entries) {
       const row = document.createElement("div");
       row.className = "entry";
-
       const info = document.createElement("div");
       info.className = "entry-info";
       const title = document.createElement("div");
@@ -90,37 +96,16 @@
       const user = document.createElement("div");
       user.className = "entry-user";
       user.textContent = entry.username || "Без логина";
-      info.appendChild(title);
-      info.appendChild(user);
+      info.append(title, user);
 
       const actions = document.createElement("div");
       actions.className = "entry-actions";
-
-      const fillBtn = document.createElement("button");
-      fillBtn.type = "button";
-      fillBtn.className = "mini-btn primary";
-      fillBtn.textContent = "Подставить";
-      fillBtn.addEventListener("click", () => void fillActiveTab(entry.username, entry.password));
-
-      const copyUser = document.createElement("button");
-      copyUser.type = "button";
-      copyUser.className = "mini-btn";
-      copyUser.textContent = "Логин";
-      copyUser.title = "Копировать логин";
-      copyUser.addEventListener("click", () => void copyText(entry.username, "Логин"));
-
-      const copyPass = document.createElement("button");
-      copyPass.type = "button";
-      copyPass.className = "mini-btn";
-      copyPass.textContent = "Пароль";
-      copyPass.title = "Копировать пароль";
-      copyPass.addEventListener("click", () => void copyText(entry.password, "Пароль"));
-
-      actions.appendChild(fillBtn);
-      actions.appendChild(copyUser);
-      actions.appendChild(copyPass);
-      row.appendChild(info);
-      row.appendChild(actions);
+      actions.append(
+        makeBtn("mini-btn primary", "Подставить", "", () => void fillActiveTab(entry.username, entry.password)),
+        makeBtn("mini-btn", "Логин", "Копировать логин", () => void copyText(entry.username, "Логин")),
+        makeBtn("mini-btn", "Пароль", "Копировать пароль", () => void copyText(entry.password, "Пароль"))
+      );
+      row.append(info, actions);
       container.appendChild(row);
     }
   }
@@ -131,6 +116,10 @@
       url ? sendBg({ type: "vault_match", url }) : Promise.resolve({ ok: true, entries: [] }),
       sendBg({ type: "vault_entries", query }),
     ]);
+    if ((!matchedRes || !matchedRes.ok) && (!allRes || !allRes.ok)) {
+      setView("offline");
+      return;
+    }
 
     const matched = matchedRes && matchedRes.ok && Array.isArray(matchedRes.entries)
       ? matchedRes.entries
@@ -150,39 +139,51 @@
     $("lock-btn").classList.toggle("hidden", mode !== "main");
   }
 
-  async function init() {
+  function setReconnecting(busy) {
+    reconnecting = busy;
+    $("retry-btn").disabled = busy;
+    $("retry-btn").textContent = busy ? "Подключение..." : "Повторить";
+    $("refresh-btn").disabled = busy;
+    $("refresh-btn").classList.toggle("spinning", busy);
+  }
+
+  async function init(forceReconnect = false) {
+    if (reconnecting) return;
+    if (forceReconnect) setReconnecting(true);
     try {
-      const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-      activeTab = tabs && tabs[0] ? tabs[0] : null;
-    } catch (_) {
-      activeTab = null;
-    }
+      try {
+        const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+        activeTab = tabs && tabs[0] ? tabs[0] : null;
+      } catch (_) {
+        activeTab = null;
+      }
 
-    const host = activeTab && activeTab.url ? extractHost(activeTab.url) : "";
-    $("tab-host").textContent = host || "Локальная страница";
+      const host = activeTab && activeTab.url ? extractHost(activeTab.url) : "";
+      $("tab-host").textContent = host || "Локальная страница";
 
-    const st = await sendBg({ type: "vault_status" });
-    if (!st || !st.ok) {
-      setView("offline");
-      return;
-    }
-    vaultExists = Boolean(st.exists);
-    if (!st.unlocked) {
-      $("auth-title").textContent = vaultExists
-        ? "Разблокировать хранилище"
-        : "Создать хранилище (.kdbx)";
-      $("auth-desc").textContent = vaultExists
-        ? "Введите мастер-пароль для доступа к сохраненным паролям."
-        : "Задайте мастер-пароль для создания зашифрованного хранилища.";
-      $("auth-submit").textContent = vaultExists ? "Разблокировать" : "Создать";
-      $("auth-error").textContent = "";
-      setView("auth");
-      $("master-input").focus();
-      return;
-    }
+      const st = await sendBg({ type: forceReconnect ? "vault_reconnect" : "vault_status" });
+      if (!st || !st.ok) {
+        setView("offline");
+        return;
+      }
+      vaultExists = Boolean(st.exists);
+      if (!st.unlocked) {
+        $("auth-title").textContent = vaultExists ? "Разблокировать хранилище" : "Создать хранилище (.kdbx)";
+        $("auth-desc").textContent = vaultExists
+          ? "Введите мастер-пароль для доступа к сохраненным паролям."
+          : "Задайте мастер-пароль для создания зашифрованного хранилища.";
+        $("auth-submit").textContent = vaultExists ? "Разблокировать" : "Создать";
+        $("auth-error").textContent = "";
+        setView("auth");
+        $("master-input").focus();
+        return;
+      }
 
-    setView("main");
-    await refreshLists("");
+      setView("main");
+      await refreshLists($("search-input").value.trim());
+    } finally {
+      if (forceReconnect) setReconnecting(false);
+    }
   }
 
   $("auth-form").addEventListener("submit", async (e) => {
@@ -210,6 +211,9 @@
     setView("main");
     await refreshLists("");
   });
+
+  $("retry-btn").addEventListener("click", () => void init(true));
+  $("refresh-btn").addEventListener("click", () => void init(true));
 
   $("lock-btn").addEventListener("click", async () => {
     await sendBg({ type: "vault_lock" });

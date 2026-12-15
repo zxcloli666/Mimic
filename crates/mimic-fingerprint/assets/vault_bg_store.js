@@ -95,11 +95,108 @@
     }
   }
 
+  async function loadBridgeConfigFile() {
+    if (
+      typeof chrome === "undefined" ||
+      !chrome.runtime ||
+      typeof chrome.runtime.getURL !== "function"
+    ) {
+      return { baseUrl: "", token: "" };
+    }
+    try {
+      const url = `${chrome.runtime.getURL("vault_bridge.json")}?t=${Date.now()}`;
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) return { baseUrl: "", token: "" };
+      const data = await res.json();
+      return {
+        baseUrl: typeof data.base_url === "string" ? data.base_url.trim().replace(/\/+$/, "") : "",
+        token: typeof data.token === "string" ? data.token.trim() : "",
+      };
+    } catch (_) {
+      return { baseUrl: "", token: "" };
+    }
+  }
+
+  function createBridgeClient(initCfg) {
+    let bridgeUrl = typeof initCfg.baseUrl === "string" ? initCfg.baseUrl.replace(/\/+$/, "") : "";
+    let bridgeToken = typeof initCfg.token === "string" ? initCfg.token : "";
+    let configLoaded = false;
+    let reloadPromise = null;
+
+    async function reloadConfig(force = false) {
+      if (!force && configLoaded && bridgeUrl && bridgeToken) return true;
+      if (reloadPromise) return reloadPromise;
+      reloadPromise = (async () => {
+        const next = await loadBridgeConfigFile();
+        if (next.baseUrl || next.token) {
+          bridgeUrl = next.baseUrl;
+          bridgeToken = next.token;
+        } else if (force) {
+          bridgeUrl = "";
+          bridgeToken = "";
+        }
+        configLoaded = true;
+        return Boolean(bridgeUrl && bridgeToken);
+      })().finally(() => {
+        reloadPromise = null;
+      });
+      return reloadPromise;
+    }
+
+    async function doFetch(path, method, body) {
+      if (!bridgeUrl || !bridgeToken) {
+        return { ok: false, networkError: true, error: "bridge_unreachable" };
+      }
+      const headers = { "X-Mimic-Vault-Token": bridgeToken };
+      const init = { method, headers, cache: "no-store" };
+      if (body !== undefined) {
+        headers["Content-Type"] = "application/json";
+        init.body = JSON.stringify(body);
+      }
+      let res;
+      try {
+        res = await fetch(`${bridgeUrl}${path}`, init);
+      } catch (_) {
+        return { ok: false, networkError: true, error: "bridge_unreachable" };
+      }
+      let data = {};
+      try {
+        data = await res.json();
+      } catch (_) {
+        data = {};
+      }
+      if (!res.ok) {
+        return { ok: false, status: res.status, error: data.error || "bridge_error", ...data };
+      }
+      return { ok: true, ...data };
+    }
+
+    async function request(path, method, body, allowRetry = true) {
+      if (!configLoaded || !bridgeUrl || !bridgeToken) {
+        await reloadConfig(true);
+      }
+      let res = await doFetch(path, method, body);
+      if (allowRetry && !res.ok && (res.networkError || res.status === 401)) {
+        if (await reloadConfig(true)) {
+          res = await doFetch(path, method, body);
+        }
+      }
+      if (!res.ok && (res.networkError || res.status === 401)) {
+        return { ok: false, status: res.status || 0, error: "bridge_unreachable", unreachable: true };
+      }
+      return res;
+    }
+
+    return { reloadConfig, request };
+  }
+
   globalThis.__mimicVaultStore = {
     rememberUsername,
     getRememberedUsername,
     setPending,
     getPending,
     clearPending,
+    loadBridgeConfigFile,
+    createBridgeClient,
   };
 })();

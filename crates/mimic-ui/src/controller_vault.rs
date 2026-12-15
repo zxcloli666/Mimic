@@ -3,13 +3,20 @@ use crate::dto::{GeneratedPasswordInfo, VaultImportResult};
 use crate::error::UiError;
 use chrono::Utc;
 use mimic_launcher::VaultBridgeEndpoint;
-use mimic_vault::{VaultBridgeServer, VaultEntry, VaultStatus, generate_password};
+use mimic_vault::{
+    VaultBridgeServer, VaultEntry, VaultStatus, generate_password, sync_vault_bridge_to_extensions,
+};
 use std::path::Path;
 
 impl UiController {
     pub async fn start_vault_bridge(&self) -> Result<VaultBridgeEndpoint, UiError> {
         let mut guard = self.vault_bridge.lock().await;
         if let Some(server) = guard.as_ref() {
+            let _ = sync_vault_bridge_to_extensions(
+                &self.data_root,
+                server.base_url(),
+                server.token(),
+            );
             return Ok(VaultBridgeEndpoint {
                 base_url: server.base_url().to_string(),
                 token: server.token().to_string(),
@@ -20,6 +27,11 @@ impl UiController {
             base_url: server.base_url().to_string(),
             token: server.token().to_string(),
         };
+        let _ = sync_vault_bridge_to_extensions(
+            &self.data_root,
+            &endpoint.base_url,
+            &endpoint.token,
+        );
         *guard = Some(server);
         Ok(endpoint)
     }
